@@ -20,9 +20,11 @@ npm run seed          # (re)create server/data/dx.db with 52 weeks of sample dat
 npm run dev           # API on http://localhost:4000, UI on http://localhost:5173
 ```
 
-Open http://localhost:5173/dashboard/org and sign in.
+Open http://localhost:5173/dashboard/org.
 
-On first start the server creates an admin account if there are no users. Set `ADMIN_EMAIL` and `ADMIN_PASSWORD` (12+ characters) to choose the credentials; otherwise it uses `admin@dx.local` and prints a generated password once in the server log. Add further users from **Administration → Users**.
+Authentication is **disabled by default**, so every dashboard is open with read-only access to all teams. To turn on sign-in, roles and user management, start the server with `AUTH_ENABLED=true` (PowerShell: `$env:AUTH_ENABLED='true'; npm run dev`).
+
+With auth enabled, the first start creates an admin account if there are no users. Set `ADMIN_EMAIL` and `ADMIN_PASSWORD` (12+ characters) to choose the credentials; otherwise it uses `admin@dx.local` and prints a generated password once in the server log. Add further users from **Administration → Users**.
 
 Production mode: `npm run build` then `npm start` with `NODE_ENV=production` behind HTTPS (the session cookie is then `Secure`). Express serves `client/dist` on port 4000. Set `TRUST_PROXY` (e.g. `1`) when running behind a load balancer.
 
@@ -38,11 +40,11 @@ Tests: `npm test` runs the API integration tests against an in-memory database.
 - **Jira metrics** (`/dashboard/jira`): issues resolved, issue cycle and lead time, velocity, sprint say/do ratio, scope creep, carry-over, WIP, blocked work and bug ratio; created-vs-resolved flow, work mix and sprint predictability charts; plus a per-project team table.
 - **Teams** (`/teams`, `/teams/:id`): team cards and per-team drill-downs (Core 4, Git and Jira highlights, strengths and opportunities).
 - Global filters for team and time range (4/12/26 weeks), kept in the URL so views can be shared.
-- **Authentication & roles**: email/password sign-in with HttpOnly session cookies. `admin` sees everything and manages users (`/admin/users`), `org_viewer` sees all teams, and `team_viewer` sees only their own team. Users can change their password at `/account`.
+- **Authentication & roles** (off by default; `AUTH_ENABLED=true`): email/password sign-in with HttpOnly session cookies. `admin` sees everything and manages users (`/admin/users`), `org_viewer` sees all teams, and `team_viewer` sees only their own team. Users can change their password at `/account`.
 
 ## API
 
-All endpoints except `/api/health` and `/api/auth/login` require a signed-in session.
+When `AUTH_ENABLED=true`, all endpoints except `/api/health`, `/api/auth/config` and `/api/auth/login` require a signed-in session. When disabled (default), data endpoints are public and the auth/user endpoints other than `/api/auth/config` return 404.
 
 | Endpoint                                   | Params                          |
 | ------------------------------------------ | ------------------------------- |

@@ -3,6 +3,7 @@ import { apiGet, apiSend, UNAUTHORIZED_EVENT, type AuthUser, type Role } from '.
 
 interface AuthState {
   user: AuthUser | null;
+  enabled: boolean;
   loading: boolean;
   login: (email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
@@ -10,10 +11,22 @@ interface AuthState {
 
 const AuthContext = createContext<AuthState>({
   user: null,
+  enabled: true,
   loading: true,
   login: async () => {},
   logout: async () => {},
 });
+
+const GUEST: AuthUser = {
+  id: 0,
+  email: '',
+  name: 'Guest',
+  role: 'org_viewer',
+  teamId: null,
+  disabled: false,
+  createdAt: '',
+  lastLoginAt: null,
+};
 
 export const ROLE_LABELS: Record<Role, string> = {
   admin: 'Admin',
@@ -23,11 +36,17 @@ export const ROLE_LABELS: Record<Role, string> = {
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
+  const [enabled, setEnabled] = useState(true);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    apiGet<{ user: AuthUser }>('/auth/me')
-      .then((r) => setUser(r.user))
+    apiGet<{ enabled: boolean }>('/auth/config')
+      .then(async ({ enabled }) => {
+        setEnabled(enabled);
+        if (!enabled) return setUser(GUEST);
+        const r = await apiGet<{ user: AuthUser }>('/auth/me').catch(() => null);
+        setUser(r?.user ?? null);
+      })
       .catch(() => setUser(null))
       .finally(() => setLoading(false));
     const onUnauthorized = () => setUser(null);
@@ -45,7 +64,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null);
   }, []);
 
-  return <AuthContext.Provider value={{ user, loading, login, logout }}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={{ user, enabled, loading, login, logout }}>{children}</AuthContext.Provider>;
 }
 
 export const useAuth = () => useContext(AuthContext);

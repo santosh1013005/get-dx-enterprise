@@ -7,7 +7,7 @@
 | Product      | DX Enterprise – Developer Productivity Platform |
 | Version      | 1.0.0 (`package.json`)                   |
 | Status       | Draft – sample data only                 |
-| Last updated | 2026-12-16 (authentication & authorization) |
+| Last updated | 2026-12-16 (authentication disabled by default via `AUTH_ENABLED`) |
 
 ---
 
@@ -22,7 +22,7 @@ DX Enterprise is a full-stack engineering intelligence app modelled on the [DX](
 - **Git metrics** – PR cycle time stages, PR size, review health, code activity
 - **Jira metrics** – issue flow, cycle/lead time, velocity, sprint predictability
 
-**In scope:** read-only dashboards over a local SQLite database populated with deterministic sample data, protected by built-in email/password authentication and role-based authorization (§4.3), with admin user management.
+**In scope:** read-only dashboards over a local SQLite database populated with deterministic sample data. Built-in email/password authentication, role-based authorization and admin user management (§4.3) are implemented but **disabled by default**; set `AUTH_ENABLED=true` to turn them on.
 
 **Out of scope (current):** single sign-on (OIDC/SAML), real data ingestion (GitHub, CI/CD, Jira, incident and survey tools), write APIs for metric data, multi-tenancy.
 
@@ -49,7 +49,7 @@ Key modules:
 
 | File                     | Responsibility                                                            |
 | ------------------------ | ------------------------------------------------------------------------- |
-| `server/src/index.js`    | `createApp(db, authOptions?)` – security headers, routes, auth wiring, team scoping, static hosting, error handler; on start auto-seeds if any table is missing and bootstraps the first admin |
+| `server/src/index.js`    | `createApp(db, { authEnabled = AUTH_ENABLED === 'true', ...authOptions })` – security headers, routes, optional auth wiring, team scoping, static hosting, error handler; on start auto-seeds if any table is missing and, when auth is enabled, bootstraps the first admin |
 | `server/src/auth.js`     | `createAuth(db)` – password hashing, sessions, login rate limiting, same-origin check, `requireAuth`/`requireRole`, `/api/auth/*` and `/api/users/*` routers; `createUser()`, `ensureBootstrapAdmin()` |
 | `server/src/db.js`       | `SCHEMA`, `TABLES`, `AUTH_SCHEMA`, `ensureAuthSchema()`, `openDb()`, `isSeeded()` |
 | `server/src/service.js`  | `createService(db)` – all aggregations and metric formulas                |
@@ -67,7 +67,8 @@ Key modules:
 | ---------------- | ----------------------- | ---------------- |
 | `PORT`           | `4000`                  | API port         |
 | `DB_PATH`        | `server/data/dx.db`     | SQLite file path (`:memory:` supported) |
-| `ADMIN_EMAIL`    | `admin@dx.local`        | Email of the bootstrap admin (used only when no users exist) |
+| `AUTH_ENABLED`   | `false`                 | `true` enables sign-in, roles and user management (§4.3). Any other value leaves the app open with read-only access to all teams |
+| `ADMIN_EMAIL`    | `admin@dx.local`        | Email of the bootstrap admin (auth enabled, no users exist) |
 | `ADMIN_PASSWORD` | generated               | Bootstrap admin password (≥ 12 chars). If unset, a random password is generated and printed once to the server log |
 | `NODE_ENV`       | –                       | `production` adds `Secure` to the session cookie (serve over HTTPS) |
 | `TRUST_PROXY`    | unset                   | Express `trust proxy` (hop count or address list) so rate limiting sees real client IPs behind a load balancer |
@@ -106,15 +107,19 @@ Key modules:
 | `/admin/users`     | Users (admin only)  | Add user; change role/team; enable/disable; reset password; delete. Own account cannot change role, be disabled or be deleted. Route is not registered for non-admins (falls through to 404) |
 | `*`                | Not found           | 404 page |
 
-When there is no valid session, every route renders the **Sign in** page in place (the URL is kept, so the user lands on the requested page after signing in).
+When auth is enabled and there is no valid session, every route renders the **Sign in** page in place (the URL is kept, so the user lands on the requested page after signing in). When auth is disabled there is no sign-in page; `/account` and `/admin/users` are not registered, and the sidebar footer shows "Guest" / "Sign-in disabled" without Account/Sign out controls.
 
 Navigation sections: **Dashboards** (Org, DORA, DXI, AI), **Data sources** (Git, Jira), **Organization** (Teams), **Administration** (Users – admin only). The sidebar footer shows the signed-in user and role, an Account link and a Sign out button.
 
 ### 4.3 Authentication and authorization
 
+- **FR-4a** Authentication is controlled by `AUTH_ENABLED` (default **off**). `GET /api/auth/config` (always public) returns `{ enabled }` and the client uses it to decide whether to show the sign-in page.
+  - **Off:** every request is treated as a read-only guest with `org_viewer` access (all teams). `/api/auth/*` (except `config`) and `/api/users/*` return 404; no bootstrap admin is created and the `users`/`sessions` tables are not created. Existing tables are left untouched.
+  - **On:** FR-5 – FR-12 below apply.
+
 - **FR-5** Users sign in with email (case-insensitive) and password. Passwords are 12–256 characters.
 - **FR-6** A successful login creates a server-side session (8 h absolute lifetime) and sets the `dx_session` cookie: `HttpOnly; SameSite=Strict; Path=/; Max-Age=28800` (+ `Secure` in production). Only a SHA-256 hash of the token is stored.
-- **FR-7** Every `/api/*` endpoint except `/api/health` and `/api/auth/login` requires a valid session; otherwise **401 `{ error: 'Authentication required' }`**. Disabled users' sessions are rejected.
+- **FR-7** Every `/api/*` endpoint except `/api/health`, `/api/auth/config` and `/api/auth/login` requires a valid session; otherwise **401 `{ error: 'Authentication required' }`**. Disabled users' sessions are rejected.
 - **FR-8** Failed logins return a generic **401 `Invalid email or password`** (unknown and wrong-password cases are indistinguishable, including timing via a dummy hash). After 5 failures for an account, or 50 from an IP, within 15 min, login returns **429** with `Retry-After`.
 - **FR-9** Roles:
 
@@ -134,8 +139,11 @@ All endpoints are prefixed with `/api` and return JSON. Unknown `/api/*` paths r
 
 ### 5.1 Auth and user management
 
+Only `GET /auth/config` exists when auth is disabled; the rest return 404.
+
 | Endpoint | Auth | Body | Success | Errors |
 | --- | --- | --- | --- | --- |
+| `GET /auth/config` | public | – | 200 `{ enabled: boolean }` | – |
 | `POST /auth/login` | public | `{ email, password }` | 200 `{ user }` + `Set-Cookie` | 400 missing fields, 401 invalid credentials, 429 rate limited |
 | `POST /auth/logout` | any | – | 204, cookie cleared | – |
 | `GET /auth/me` | session | – | 200 `{ user }` | 401 |
@@ -295,10 +303,11 @@ Sprints are included in a window when `start_date ≥ first week` and `end_date 
 
 ## 10. Testing
 
-`server/test/api.test.js` seeds an in-memory DB with `now = 2026-12-15`, signs in as an admin and verifies:
+`server/test/api.test.js` seeds an in-memory DB with `now = 2026-12-15`, runs with auth **disabled**, and verifies:
 
 | # | Test | Asserts |
 | --- | --- | --- |
+| T0 | auth disabled | `/auth/config` → `{ enabled: false }`; data endpoints public; `/auth/me`, `/auth/login`, `/users` → 404 |
 | T1 | meta | 10 teams, 4 snapshots, 52 weeks |
 | T2 | overview | Core 4 metrics have numeric value + previous; 12-point series; 5 opportunities |
 | T3 | team filter | Team scope changes results; unknown team → 400 |
@@ -308,12 +317,12 @@ Sprints are included in a window when `start_date ≥ first week` and `end_date 
 | T7 | git | Numeric metrics; stage hours sum to cycle time; 12-week breakdown; 10 teams; ≥ 20 repos; team scoping; 400 on unknown team |
 | T8 | jira | Numeric metrics; 0 < say/do ≤ 120; 12 flow weeks; issue mix order; ≥ 5 sprints; team scoping incl. `jiraProject`; team detail has git + jira |
 
-`server/test/auth.test.js` (admin, org_viewer and team_viewer for team 2):
+`server/test/auth.test.js` runs with `authEnabled: true` (admin, org_viewer and team_viewer for team 2):
 
 | # | Test | Asserts |
 | --- | --- | --- |
 | A1 | password hashing | scrypt format, no plaintext, verify true/false |
-| A2 | authentication required | All data, user and `/auth/me` endpoints → 401 without/with forged cookie; `/health` public |
+| A2 | authentication required | `/auth/config` → `{ enabled: true }`; all data, user and `/auth/me` endpoints → 401 without/with forged cookie; `/health` public |
 | A3 | login / me / logout | Case-insensitive email; no hash in response; `HttpOnly` + `SameSite=Strict`; logout invalidates session |
 | A4 | invalid credentials | Same 401 message for unknown user and wrong password; 400 on empty body |
 | A5 | rate limiting | 5 failures → 429 with `Retry-After`, even with correct password |
@@ -355,3 +364,4 @@ Then add a row to the change log below and bump **Last updated**. Keep `README.m
 | --- | --- | --- |
 | 2026-12-16 | Initial spec covering baseline (Org, DORA, DXI, AI, Teams) and the Git + Jira metrics change: new tables `repositories`, `git_weekly`, `jira_weekly`, `jira_sprints`, `teams.jira_project`; endpoints `/api/git`, `/api/jira`; Git/Jira in `/api/teams/:id`; pages `/dashboard/git`, `/dashboard/jira`; "Data sources" nav; `days` format kind; `isSeeded()` auto-reseed on schema change; tests T7–T8. | All |
 | 2026-12-16 | Authentication & authorization: built-in email/password login with scrypt + hashed session cookie; roles admin / org_viewer / team_viewer with team scoping; login rate limiting; same-origin check; security headers; `/api/auth/*` and admin `/api/users/*`; `users` and `sessions` tables (kept across reseeds); bootstrap admin via `ADMIN_EMAIL`/`ADMIN_PASSWORD`; new env vars `NODE_ENV`, `TRUST_PROXY`; removed `cors`; pages Sign in, `/account`, `/admin/users`; tests A1–A11. | 1, 2, 3, 4.1–4.3, 5, 6, 9, 10, 11 |
+| 2026-12-16 | Authentication disabled by default: new `AUTH_ENABLED` env var (default off) and `createApp(db, { authEnabled })` option; public `GET /api/auth/config`; when off, requests run as a read-only guest with org-wide access, auth/user endpoints return 404, no bootstrap admin, client skips sign-in and hides Account/Users/Sign out. Auth code, tables and tests retained (A-tests run with auth on); new test T0. | 1, 2, 3, 4.2, 4.3, 5.1, 10 |

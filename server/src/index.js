@@ -7,9 +7,14 @@ import { seed } from './seed.js';
 import { createService, WEEK_OPTIONS } from './service.js';
 import { createAuth, ensureBootstrapAdmin } from './auth.js';
 
-export function createApp(db, authOptions) {
+export const authEnabledFromEnv = (env = process.env) => env.AUTH_ENABLED === 'true';
+
+// Used as req.user when authentication is disabled: read-only access to all teams, no user management.
+const GUEST_USER = Object.freeze({ id: 0, email: null, name: 'Guest', role: 'org_viewer', teamId: null });
+
+export function createApp(db, { authEnabled = authEnabledFromEnv(), ...authOptions } = {}) {
   const svc = createService(db);
-  const auth = createAuth(db, authOptions);
+  const auth = authEnabled ? createAuth(db, authOptions) : null;
   const app = express();
   app.disable('x-powered-by');
   if (process.env.TRUST_PROXY) {
@@ -27,7 +32,7 @@ export function createApp(db, authOptions) {
     next();
   });
   app.use(express.json({ limit: '10kb' }));
-  app.use('/api', auth.sameOrigin);
+  if (auth) app.use('/api', auth.sameOrigin);
 
   const weeksOf = (req) => {
     const n = Number(req.query.weeks);
@@ -53,9 +58,17 @@ export function createApp(db, authOptions) {
   };
 
   app.get('/api/health', (_req, res) => res.json({ status: 'ok' }));
-  app.use('/api/auth', auth.authRouter);
-  app.use('/api/users', auth.usersRouter);
-  app.use('/api', auth.requireAuth);
+  app.get('/api/auth/config', (_req, res) => res.json({ enabled: authEnabled }));
+  if (auth) {
+    app.use('/api/auth', auth.authRouter);
+    app.use('/api/users', auth.usersRouter);
+    app.use('/api', auth.requireAuth);
+  } else {
+    app.use('/api', (req, _res, next) => {
+      req.user = GUEST_USER;
+      next();
+    });
+  }
 
   app.get('/api/meta', (req, res) => {
     const meta = svc.meta();
@@ -124,11 +137,16 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     console.log('Database empty, seeding sample data...');
     seed(db);
   }
-  const bootstrap = await ensureBootstrapAdmin(db);
-  if (bootstrap) {
-    console.log(`Created initial admin user ${bootstrap.user.email}.`);
-    if (bootstrap.password) console.log(`Generated password (shown once, change it after signing in): ${bootstrap.password}`);
+  const authEnabled = authEnabledFromEnv();
+  if (authEnabled) {
+    const bootstrap = await ensureBootstrapAdmin(db);
+    if (bootstrap) {
+      console.log(`Created initial admin user ${bootstrap.user.email}.`);
+      if (bootstrap.password) console.log(`Generated password (shown once, change it after signing in): ${bootstrap.password}`);
+    }
+  } else {
+    console.log('Authentication is disabled (set AUTH_ENABLED=true to enable). All dashboards are publicly readable.');
   }
   const port = Number(process.env.PORT) || 4000;
-  createApp(db).listen(port, () => console.log(`DX API listening on http://localhost:${port}`));
+  createApp(db, { authEnabled }).listen(port, () => console.log(`DX API listening on http://localhost:${port}`));
 }

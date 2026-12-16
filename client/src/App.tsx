@@ -17,7 +17,7 @@ import AccountPage from './pages/AccountPage';
 import UsersPage from './pages/UsersPage';
 
 function AuthenticatedApp() {
-  const { user, loading } = useAuth();
+  const { user, enabled, loading } = useAuth();
   if (loading) return <Loading />;
   // Rendering the login form in place keeps the requested URL, so users land where they intended after signing in.
   if (!user) return <LoginPage />;
@@ -36,8 +36,8 @@ function AuthenticatedApp() {
           <Route path="dashboard/jira" element={<JiraDashboard />} />
           <Route path="teams" element={<TeamsPage />} />
           <Route path="teams/:id" element={<TeamDetail />} />
-          <Route path="account" element={<AccountPage />} />
-          {user.role === 'admin' && <Route path="admin/users" element={<UsersPage />} />}
+          {enabled && <Route path="account" element={<AccountPage />} />}
+          {enabled && user.role === 'admin' && <Route path="admin/users" element={<UsersPage />} />}
           <Route path="*" element={<NotFound />} />
         </Route>
       </Routes>

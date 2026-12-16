@@ -55,11 +55,11 @@ const initials = (name: string) =>
 
 function Sidebar() {
   const { search } = useLocation();
-  const { user, logout } = useAuth();
+  const { user, enabled, logout } = useAuth();
   const keep = new URLSearchParams(search);
   keep.delete('snapshot');
   const qs = keep.toString() ? `?${keep.toString()}` : '';
-  const nav = user?.role === 'admin' ? [...NAV, ADMIN_NAV] : NAV;
+  const nav = enabled && user?.role === 'admin' ? [...NAV, ADMIN_NAV] : NAV;
 
   return (
     <aside className="hidden w-60 shrink-0 flex-col border-r border-slate-200 bg-white md:flex">
@@ -106,14 +106,18 @@ function Sidebar() {
           <div className="truncate font-medium text-slate-800" title={user?.email}>
             {user?.name}
           </div>
-          <div className="text-slate-500">{user ? ROLE_LABELS[user.role] : ''}</div>
+          <div className="text-slate-500">{!enabled ? 'Sign-in disabled' : user ? ROLE_LABELS[user.role] : ''}</div>
         </div>
-        <NavLink to="/account" aria-label="Account settings" className="text-slate-400 hover:text-slate-700">
-          <Settings className="h-4 w-4" />
-        </NavLink>
-        <button type="button" onClick={logout} aria-label="Sign out" title="Sign out" className="text-slate-400 hover:text-slate-700">
-          <LogOut className="h-4 w-4" />
-        </button>
+        {enabled && (
+          <>
+            <NavLink to="/account" aria-label="Account settings" className="text-slate-400 hover:text-slate-700">
+              <Settings className="h-4 w-4" />
+            </NavLink>
+            <button type="button" onClick={logout} aria-label="Sign out" title="Sign out" className="text-slate-400 hover:text-slate-700">
+              <LogOut className="h-4 w-4" />
+            </button>
+          </>
+        )}
       </div>
     </aside>
   );

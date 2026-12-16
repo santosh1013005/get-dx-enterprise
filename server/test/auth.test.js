@@ -16,7 +16,7 @@ before(async () => {
   await createUser(db, { email: 'admin@test.local', name: 'Admin', password: PW, role: 'admin' });
   await createUser(db, { email: 'org@test.local', name: 'Org', password: PW, role: 'org_viewer' });
   await createUser(db, { email: 'team@test.local', name: 'Team', password: PW, role: 'team_viewer', teamId: 2 });
-  server = createApp(db).listen(0);
+  server = createApp(db, { authEnabled: true }).listen(0);
   await new Promise((r) => server.once('listening', r));
   base = `http://127.0.0.1:${server.address().port}/api`;
 });
@@ -47,8 +47,9 @@ test('passwords are hashed with scrypt and verified', async () => {
   assert.equal(await verifyPassword('wrong-password-xx', hash), false);
 });
 
-test('data endpoints require authentication; health is public', async () => {
+test('data endpoints require authentication; health and auth config are public', async () => {
   assert.equal((await call('GET', '/health')).status, 200);
+  assert.deepEqual((await call('GET', '/auth/config')).body, { enabled: true });
   for (const p of ['/meta', '/overview', '/dora', '/ai', '/git', '/jira', '/dxi', '/teams', '/teams/1', '/users', '/auth/me']) {
     assert.equal((await call('GET', p)).status, 401, p);
   }

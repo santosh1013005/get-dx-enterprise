@@ -3,33 +3,34 @@ import assert from 'node:assert/strict';
 import { openDb } from '../src/db.js';
 import { seed } from '../src/seed.js';
 import { createApp } from '../src/index.js';
-import { createUser } from '../src/auth.js';
 
 let server;
 let base;
-let cookie;
 
 before(async () => {
   const db = openDb(':memory:');
   seed(db, { now: new Date('2026-12-15T00:00:00Z') });
-  await createUser(db, { email: 'admin@test.local', name: 'Admin', password: 'admin-password-123', role: 'admin' });
-  server = createApp(db).listen(0);
+  server = createApp(db, { authEnabled: false }).listen(0);
   await new Promise((r) => server.once('listening', r));
   base = `http://127.0.0.1:${server.address().port}/api`;
-  const res = await fetch(`${base}/auth/login`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email: 'admin@test.local', password: 'admin-password-123' }),
-  });
-  cookie = res.headers.get('set-cookie').split(';')[0];
 });
 
 after(() => server.close());
 
 const get = async (p) => {
-  const res = await fetch(base + p, { headers: { cookie } });
+  const res = await fetch(base + p);
   return { status: res.status, body: await res.json() };
 };
+
+test('with authentication disabled, data is public and auth endpoints are absent', async () => {
+  assert.deepEqual((await get('/auth/config')).body, { enabled: false });
+  assert.equal((await get('/overview')).status, 200);
+  assert.equal((await get('/teams/5')).status, 200);
+  assert.equal((await get('/auth/me')).status, 404);
+  assert.equal((await get('/users')).status, 404);
+  const login = await fetch(`${base}/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+  assert.equal(login.status, 404);
+});
 
 test('meta lists teams, snapshots and 52 weeks', async () => {
   const { body } = await get('/meta');
