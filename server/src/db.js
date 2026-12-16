@@ -1,0 +1,198 @@
+import { DatabaseSync } from 'node:sqlite';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+export const DB_PATH = process.env.DB_PATH || path.join(__dirname, '..', 'data', 'dx.db');
+
+export const SCHEMA = `
+CREATE TABLE teams (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE,
+  group_name TEXT NOT NULL,
+  manager TEXT NOT NULL,
+  headcount INTEGER NOT NULL,
+  jira_project TEXT NOT NULL
+);
+
+CREATE TABLE repositories (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE,
+  team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  language TEXT NOT NULL
+);
+
+CREATE TABLE git_weekly (
+  repo_id INTEGER NOT NULL REFERENCES repositories(id) ON DELETE CASCADE,
+  team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  week_start TEXT NOT NULL,
+  commits INTEGER NOT NULL,
+  prs_opened INTEGER NOT NULL,
+  prs_merged INTEGER NOT NULL,
+  lines_added INTEGER NOT NULL,
+  lines_deleted INTEGER NOT NULL,
+  large_prs INTEGER NOT NULL,
+  unreviewed_prs INTEGER NOT NULL,
+  review_comments INTEGER NOT NULL,
+  coding_hours REAL NOT NULL,
+  pickup_hours REAL NOT NULL,
+  review_hours REAL NOT NULL,
+  deploy_hours REAL NOT NULL,
+  PRIMARY KEY (repo_id, week_start)
+);
+CREATE INDEX idx_git_weekly_week ON git_weekly(week_start, team_id);
+
+CREATE TABLE jira_weekly (
+  team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  week_start TEXT NOT NULL,
+  issues_created INTEGER NOT NULL,
+  issues_resolved INTEGER NOT NULL,
+  stories_resolved INTEGER NOT NULL,
+  tasks_resolved INTEGER NOT NULL,
+  bugs_resolved INTEGER NOT NULL,
+  bugs_created INTEGER NOT NULL,
+  story_points_completed REAL NOT NULL,
+  cycle_time_days REAL NOT NULL,
+  lead_time_days REAL NOT NULL,
+  wip INTEGER NOT NULL,
+  blocked INTEGER NOT NULL,
+  PRIMARY KEY (team_id, week_start)
+);
+CREATE INDEX idx_jira_weekly_week ON jira_weekly(week_start);
+
+CREATE TABLE jira_sprints (
+  id INTEGER PRIMARY KEY,
+  team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  start_date TEXT NOT NULL,
+  end_date TEXT NOT NULL,
+  committed_points REAL NOT NULL,
+  added_points REAL NOT NULL,
+  completed_points REAL NOT NULL,
+  carried_over_points REAL NOT NULL
+);
+CREATE INDEX idx_jira_sprints_start ON jira_sprints(start_date, team_id);
+
+CREATE TABLE weekly_metrics (
+  team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  week_start TEXT NOT NULL,
+  engineers INTEGER NOT NULL,
+  prs_merged INTEGER NOT NULL,
+  deployments INTEGER NOT NULL,
+  failed_deployments INTEGER NOT NULL,
+  lead_time_hours REAL NOT NULL,
+  recovery_time_hours REAL NOT NULL,
+  new_capability_pct REAL NOT NULL,
+  ai_active_users INTEGER NOT NULL,
+  PRIMARY KEY (team_id, week_start)
+);
+CREATE INDEX idx_weekly_metrics_week ON weekly_metrics(week_start);
+
+CREATE TABLE ai_usage (
+  team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  week_start TEXT NOT NULL,
+  tool TEXT NOT NULL,
+  active_users INTEGER NOT NULL,
+  accepted_suggestions INTEGER NOT NULL,
+  time_saved_hours REAL NOT NULL,
+  PRIMARY KEY (team_id, week_start, tool)
+);
+CREATE INDEX idx_ai_usage_week ON ai_usage(week_start);
+
+CREATE TABLE drivers (
+  key TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  category TEXT NOT NULL,
+  description TEXT NOT NULL,
+  p50 REAL NOT NULL,
+  p75 REAL NOT NULL,
+  p90 REAL NOT NULL,
+  sort_order INTEGER NOT NULL
+);
+
+CREATE TABLE snapshots (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL,
+  closed_at TEXT NOT NULL,
+  participation_rate REAL NOT NULL
+);
+
+CREATE TABLE snapshot_scores (
+  snapshot_id INTEGER NOT NULL REFERENCES snapshots(id) ON DELETE CASCADE,
+  team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  driver_key TEXT NOT NULL REFERENCES drivers(key),
+  score REAL NOT NULL,
+  PRIMARY KEY (snapshot_id, team_id, driver_key)
+);
+
+CREATE TABLE comments (
+  id INTEGER PRIMARY KEY,
+  snapshot_id INTEGER NOT NULL REFERENCES snapshots(id) ON DELETE CASCADE,
+  team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  driver_key TEXT NOT NULL REFERENCES drivers(key),
+  sentiment TEXT NOT NULL CHECK (sentiment IN ('positive', 'negative')),
+  body TEXT NOT NULL
+);
+CREATE INDEX idx_comments_snapshot ON comments(snapshot_id, driver_key);
+`;
+
+export const TABLES = [
+  'comments',
+  'snapshot_scores',
+  'snapshots',
+  'drivers',
+  'ai_usage',
+  'git_weekly',
+  'repositories',
+  'jira_weekly',
+  'jira_sprints',
+  'weekly_metrics',
+  'teams',
+];
+
+/**
+ * Auth tables live outside SCHEMA/TABLES so that re-seeding sample data never drops users or sessions.
+ * users.team_id is intentionally not a foreign key because seeding drops and recreates `teams`.
+ */
+export const AUTH_SCHEMA = `
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY,
+  email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  name TEXT NOT NULL,
+  password_hash TEXT NOT NULL,
+  role TEXT NOT NULL CHECK (role IN ('admin', 'org_viewer', 'team_viewer')),
+  team_id INTEGER,
+  disabled INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  last_login_at TEXT,
+  CHECK ((role = 'team_viewer') = (team_id IS NOT NULL))
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+`;
+
+export function ensureAuthSchema(db) {
+  db.exec(AUTH_SCHEMA);
+}
+
+export function openDb(file = DB_PATH) {
+  if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
+  const db = new DatabaseSync(file);
+  db.exec('PRAGMA foreign_keys = ON;');
+  if (file !== ':memory:') db.exec('PRAGMA journal_mode = WAL;');
+  return db;
+}
+
+/** True only when every current table exists, so older databases are re-seeded after schema changes. */
+export function isSeeded(db) {
+  const existing = new Set(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((r) => r.name));
+  return TABLES.every((t) => existing.has(t));
+}

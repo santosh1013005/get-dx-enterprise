@@ -1,0 +1,336 @@
+import { SCHEMA, TABLES } from './db.js';
+
+// skill shapes a team's baseline performance; trend shapes how fast it improves over the year.
+const TEAMS = [
+  { name: 'Checkout', group: 'Commerce', manager: 'Aisha Patel', headcount: 14, skill: 1.15, trend: 1.0, jira: 'CHK', repos: [['checkout-web', 'TypeScript'], ['checkout-api', 'Java'], ['basket-service', 'Kotlin']] },
+  { name: 'Payments', group: 'Commerce', manager: 'Daniel Okafor', headcount: 11, skill: 1.05, trend: 0.6, jira: 'PAY', repos: [['payments-gateway', 'Java'], ['fraud-engine', 'Python']] },
+  { name: 'Search & Discovery', group: 'Commerce', manager: 'Mei Lin', headcount: 9, skill: 0.95, trend: 1.2, jira: 'SRCH', repos: [['search-api', 'Go'], ['product-indexer', 'Python']] },
+  { name: 'Mobile App', group: 'Digital Experience', manager: 'Tom Hughes', headcount: 16, skill: 0.85, trend: 0.8, jira: 'MOB', repos: [['mobile-ios', 'Swift'], ['mobile-android', 'Kotlin'], ['mobile-bff', 'TypeScript']] },
+  { name: 'Web Platform', group: 'Digital Experience', manager: 'Sofia Rossi', headcount: 12, skill: 1.1, trend: 0.9, jira: 'WEB', repos: [['web-storefront', 'TypeScript'], ['design-system', 'TypeScript']] },
+  { name: 'Developer Platform', group: 'Platform', manager: 'Arjun Mehta', headcount: 10, skill: 1.25, trend: 1.1, jira: 'DEVP', repos: [['platform-ci', 'Go'], ['dev-portal', 'TypeScript'], ['terraform-modules', 'HCL']] },
+  { name: 'Cloud Infrastructure', group: 'Platform', manager: 'Grace Kim', headcount: 8, skill: 1.0, trend: 0.5, jira: 'CLD', repos: [['k8s-platform', 'Go'], ['observability-stack', 'HCL']] },
+  { name: 'Data Engineering', group: 'Data', manager: 'Lucas Martin', headcount: 13, skill: 0.8, trend: 1.3, jira: 'DATA', repos: [['data-pipelines', 'Python'], ['dbt-models', 'SQL'], ['ingestion-service', 'Scala']] },
+  { name: 'ML & Personalisation', group: 'Data', manager: 'Hannah Clarke', headcount: 7, skill: 0.9, trend: 0.7, jira: 'ML', repos: [['recommendations-svc', 'Python'], ['feature-store', 'Python']] },
+  { name: 'Supply Chain Systems', group: 'Operations', manager: 'Ravi Singh', headcount: 15, skill: 0.7, trend: 0.4, jira: 'SCS', repos: [['warehouse-mgmt', 'Java'], ['inventory-sync', 'C#'], ['legacy-erp-adapter', 'Java']] },
+];
+
+export const DRIVERS = [
+  ['deep_work', 'Deep work', 'Flow state', 'Ability to get uninterrupted time for focused work.', 60, 70, 77],
+  ['requirements_quality', 'Requirements quality', 'Flow state', 'Clarity and stability of requirements before work starts.', 50, 60, 68],
+  ['planning', 'Planning', 'Flow state', 'Effectiveness of planning and prioritisation processes.', 55, 64, 71],
+  ['cross_team_collaboration', 'Cross-team collaboration', 'Flow state', 'Ease of working with other teams to get things done.', 52, 61, 69],
+  ['local_iteration', 'Local iteration speed', 'Feedback loops', 'How quickly developers can validate changes locally.', 58, 68, 76],
+  ['build_test', 'Build & test processes', 'Feedback loops', 'Speed and reliability of CI builds and automated tests.', 55, 66, 74],
+  ['code_review', 'Code review', 'Feedback loops', 'Turnaround time and quality of code reviews.', 64, 73, 80],
+  ['ease_of_release', 'Ease of release', 'Feedback loops', 'How easy and safe it is to ship changes to production.', 61, 72, 80],
+  ['incident_response', 'Incident response', 'Feedback loops', 'Effectiveness of on-call and incident processes.', 63, 72, 79],
+  ['codebase_experience', 'Codebase experience', 'Cognitive load', 'Ease of understanding and modifying the codebase.', 52, 62, 70],
+  ['documentation', 'Documentation', 'Cognitive load', 'Availability and quality of internal documentation.', 42, 53, 62],
+  ['change_confidence', 'Change confidence', 'Cognitive load', 'Confidence that changes will not break production.', 59, 69, 77],
+  ['production_debugging', 'Production debugging', 'Cognitive load', 'Ease of diagnosing issues in production.', 54, 64, 72],
+  ['learning_culture', 'Learning culture', 'Cognitive load', 'Opportunities to learn and share knowledge.', 62, 71, 78],
+  ['ease_of_delivery', 'Ease of delivery', 'Outcome', 'Overall ease of delivering software.', 66, 74, 80],
+  ['perceived_rate', 'Perceived rate of delivery', 'Outcome', 'How developers rate their team’s speed of delivery.', 62, 71, 78],
+  ['perceived_quality', 'Perceived software quality', 'Outcome', 'How developers rate the quality of their software.', 60, 69, 76],
+];
+
+const COMMENTS = {
+  deep_work: [
+    ['negative', 'Too many recurring meetings fragment the day; I rarely get more than an hour of focus time.'],
+    ['negative', 'Slack interruptions and ad-hoc requests make it hard to stay in flow.'],
+    ['positive', 'No-meeting Wednesdays have made a real difference to my focus.'],
+  ],
+  requirements_quality: [
+    ['negative', 'Requirements often change mid-sprint, which leads to rework.'],
+    ['negative', 'Tickets lack acceptance criteria so we spend days clarifying scope.'],
+    ['positive', 'Product and engineering refine stories together now, much clearer.'],
+  ],
+  planning: [
+    ['negative', 'Priorities shift every week and it is hard to know what matters most.'],
+    ['negative', 'Quarterly planning feels disconnected from what we actually deliver.'],
+    ['positive', 'Our roadmap is well understood and realistic.'],
+  ],
+  cross_team_collaboration: [
+    ['negative', 'Waiting on other teams for API changes blocks us for weeks.'],
+    ['negative', 'Ownership of shared services is unclear, so issues bounce between teams.'],
+    ['positive', 'The platform team is very responsive to our requests.'],
+  ],
+  local_iteration: [
+    ['negative', 'Local environment setup takes days and breaks frequently.'],
+    ['negative', 'Hot reload is slow, so every small change takes minutes to verify.'],
+    ['positive', 'Dev containers made onboarding and local testing much easier.'],
+  ],
+  build_test: [
+    ['negative', 'CI pipelines take over 40 minutes and flaky tests require constant reruns.'],
+    ['negative', 'Integration tests fail randomly which erodes trust in the suite.'],
+    ['positive', 'Build caching cut our pipeline time in half.'],
+  ],
+  code_review: [
+    ['negative', 'PRs sit for days waiting for review from a small set of approvers.'],
+    ['negative', 'Large PRs get rubber-stamped rather than properly reviewed.'],
+    ['positive', 'Reviews are quick and constructive on our team.'],
+  ],
+  ease_of_release: [
+    ['negative', 'Releases need manual approvals and change tickets, which slows everything down.'],
+    ['negative', 'Deploying requires coordinating with multiple teams.'],
+    ['positive', 'Feature flags let us ship safely multiple times a day.'],
+  ],
+  incident_response: [
+    ['negative', 'On-call is noisy with alerts that are not actionable.'],
+    ['negative', 'Runbooks are outdated so incidents take longer to resolve.'],
+    ['positive', 'Post-incident reviews are blameless and lead to real improvements.'],
+  ],
+  codebase_experience: [
+    ['negative', 'The legacy monolith is hard to navigate and change safely.'],
+    ['negative', 'Inconsistent patterns across services increase cognitive load.'],
+    ['positive', 'Recent refactoring made the core modules much easier to work with.'],
+  ],
+  documentation: [
+    ['negative', 'Docs are scattered across Confluence, READMEs and Slack threads.'],
+    ['negative', 'Most architecture docs are out of date.'],
+    ['positive', 'The new developer portal makes it easy to find service docs.'],
+  ],
+  change_confidence: [
+    ['negative', 'Low test coverage means every deploy feels risky.'],
+    ['negative', 'We lack good staging environments that mirror production.'],
+    ['positive', 'Canary releases give us confidence our changes are safe.'],
+  ],
+  production_debugging: [
+    ['negative', 'Logs and traces are hard to correlate across services.'],
+    ['negative', 'Limited production access makes debugging slow.'],
+    ['positive', 'Distributed tracing has made root-cause analysis much faster.'],
+  ],
+  learning_culture: [
+    ['negative', 'There is no time set aside for learning or tech talks.'],
+    ['negative', 'Knowledge is siloed in a few senior engineers.'],
+    ['positive', 'Guild sessions and lunch-and-learns are great for knowledge sharing.'],
+  ],
+};
+
+const AI_TOOLS = [
+  { name: 'GitHub Copilot', share: () => 0.85, hoursPerUser: 2.4, acceptedPerUser: 140 },
+  { name: 'Cursor', share: (p) => Math.max(0, p - 0.35) * 0.6, hoursPerUser: 3.1, acceptedPerUser: 180 },
+  { name: 'ChatGPT Enterprise', share: () => 0.45, hoursPerUser: 1.2, acceptedPerUser: 0 },
+  { name: 'Claude Code', share: (p) => Math.max(0, p - 0.65) * 1.2, hoursPerUser: 3.8, acceptedPerUser: 220 },
+];
+
+function mulberry32(seed) {
+  let a = seed;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const round1 = (v) => Math.round(v * 10) / 10;
+const isoDate = (d) => d.toISOString().slice(0, 10);
+const DAY = 86_400_000;
+
+/**
+ * Git and Jira activity derived from each team-week's delivery record so that
+ * PR counts and lead-time breakdowns reconcile with weekly_metrics.
+ */
+function seedGitAndJira(db, teams, records, rand) {
+  const noise = (amp) => 1 + (rand() * 2 - 1) * amp;
+  const jitter = (amp) => (rand() * 2 - 1) * amp;
+
+  const insRepo = db.prepare('INSERT INTO repositories (name, team_id, language) VALUES (?, ?, ?)');
+  const insGit = db.prepare(`INSERT INTO git_weekly
+    (repo_id, team_id, week_start, commits, prs_opened, prs_merged, lines_added, lines_deleted, large_prs, unreviewed_prs,
+     review_comments, coding_hours, pickup_hours, review_hours, deploy_hours)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  const insJira = db.prepare(`INSERT INTO jira_weekly
+    (team_id, week_start, issues_created, issues_resolved, stories_resolved, tasks_resolved, bugs_resolved, bugs_created,
+     story_points_completed, cycle_time_days, lead_time_days, wip, blocked)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  const insSprint = db.prepare(`INSERT INTO jira_sprints
+    (team_id, name, start_date, end_date, committed_points, added_points, completed_points, carried_over_points)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
+
+  const repos = new Map();
+  for (const team of teams) {
+    const list = team.repos.map(([name, language]) => ({
+      id: Number(insRepo.run(name, team.id, language).lastInsertRowid),
+      weight: 0.5 + rand(),
+    }));
+    const total = list.reduce((a, r) => a + r.weight, 0);
+    list.forEach((r) => (r.weight /= total));
+    repos.set(team.id, list);
+  }
+
+  const pointsByTeam = new Map();
+  for (const rec of records) {
+    const { team, week, p, prs, lead, engineers } = rec;
+    const s = team.skill;
+
+    let remaining = prs;
+    repos.get(team.id).forEach((repo, ri, list) => {
+      const merged = ri === list.length - 1 ? remaining : Math.min(remaining, Math.round(prs * repo.weight * noise(0.15)));
+      remaining -= merged;
+      const opened = Math.round(merged * (1 + rand() * 0.15));
+      const commits = Math.round(merged * (3 + rand() * 2.5)) + (merged === 0 ? Math.round(rand() * 3) : 0);
+      const size = clamp((170 / s ** 1.6) * noise(0.3), 30, 1200);
+      const lines = merged * size;
+      const large = Math.round(merged * clamp((size - 120) / 700 + jitter(0.04), 0.01, 0.7));
+      const unreviewed = Math.round(merged * clamp(0.13 - 0.09 * s + jitter(0.03), 0, 0.35));
+      const comments = Math.round(merged * (1.5 + 1.8 * s) * noise(0.25));
+      const parts = [0.38 * noise(0.1), (0.18 + 0.25 * (1.2 - s)) * noise(0.15), (0.22 + 0.1 * (1.2 - s)) * noise(0.15), 0.12 * noise(0.2)];
+      const sum = parts.reduce((a, b) => a + b, 0);
+      const repoLead = lead * noise(0.15);
+      const [coding, pickup, review, deploy] = parts.map((x) => (merged ? round1((repoLead * x) / sum) : 0));
+      insGit.run(repo.id, team.id, week, commits, opened, merged, Math.round(lines * 0.68), Math.round(lines * 0.32), large, unreviewed, comments, coding, pickup, review, deploy);
+    });
+
+    const stories = Math.round(prs * 0.32 * noise(0.15));
+    const tasks = Math.round(prs * 0.14 * noise(0.2));
+    const bugs = Math.round(prs * (0.06 + 0.12 * (1.2 - s)) * noise(0.25));
+    const resolved = stories + tasks + bugs;
+    const created = Math.round(resolved * (1 + (0.04 - 0.05 * team.trend) + jitter(0.12)));
+    const bugsCreated = Math.round(bugs * noise(0.3));
+    const points = round1(stories * 3.2 * noise(0.15) + tasks * 1.5 + bugs);
+    const cycle = clamp((4.5 / s ** 1.5) * (1 - 0.15 * p * team.trend) * noise(0.2), 0.8, 20);
+    const issueLead = cycle * (2.2 + rand() * 0.8);
+    const wip = Math.round(engineers * (1.3 + (1 - s) * 1.5) * noise(0.15));
+    const blocked = Math.round(wip * clamp(0.08 + (1 - s) * 0.2 + jitter(0.03), 0, 0.5));
+    insJira.run(team.id, week, created, resolved, stories, tasks, bugs, bugsCreated, points, round1(cycle), round1(issueLead), wip, blocked);
+
+    if (!pointsByTeam.has(team.id)) pointsByTeam.set(team.id, []);
+    pointsByTeam.get(team.id).push({ week, points });
+  }
+
+  for (const team of teams) {
+    const weeks = pointsByTeam.get(team.id);
+    for (let i = 0, n = 1; i + 1 < weeks.length; i += 2, n++) {
+      const completed = round1(weeks[i].points + weeks[i + 1].points);
+      const sayDo = clamp(0.55 + 0.32 * team.skill + jitter(0.06), 0.55, 1.02);
+      const committed = round1(completed / sayDo);
+      const added = round1(committed * clamp(0.05 + (1.1 - team.skill) * 0.25 + jitter(0.04), 0, 0.45));
+      const carried = round1(Math.max(0, committed + added - completed));
+      const end = new Date(Date.parse(`${weeks[i + 1].week}T00:00:00Z`) + 6 * DAY);
+      insSprint.run(team.id, `${team.jira} Sprint ${n}`, weeks[i].week, isoDate(end), committed, added, completed, carried);
+    }
+  }
+}
+
+function lastCompleteWeekStart(now) {
+  const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const daysSinceMonday = (d.getUTCDay() + 6) % 7;
+  return new Date(d.getTime() - (daysSinceMonday + 7) * DAY);
+}
+
+function holidayFactor(date) {
+  const m = date.getUTCMonth();
+  const day = date.getUTCDate();
+  if ((m === 11 && day >= 22) || (m === 0 && day <= 3)) return 0.55;
+  if (m === 7) return 0.9;
+  return 1;
+}
+
+export function seed(db, { weeks = 52, now = new Date(), seedValue = 20261215 } = {}) {
+  const rand = mulberry32(seedValue);
+  const noise = (amp) => 1 + (rand() * 2 - 1) * amp;
+  const jitter = (amp) => (rand() * 2 - 1) * amp;
+
+  db.exec('PRAGMA foreign_keys = OFF;');
+  for (const t of TABLES) db.exec(`DROP TABLE IF EXISTS ${t};`);
+  db.exec('PRAGMA foreign_keys = ON;');
+  db.exec(SCHEMA);
+
+  db.exec('BEGIN');
+  try {
+    const insTeam = db.prepare('INSERT INTO teams (name, group_name, manager, headcount, jira_project) VALUES (?, ?, ?, ?, ?)');
+    const teams = TEAMS.map((t) => ({ ...t, id: Number(insTeam.run(t.name, t.group, t.manager, t.headcount, t.jira).lastInsertRowid) }));
+
+    const insDriver = db.prepare('INSERT INTO drivers (key, name, category, description, p50, p75, p90, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+    DRIVERS.forEach((d, i) => insDriver.run(...d, i));
+
+    const last = lastCompleteWeekStart(now);
+    const weekDates = Array.from({ length: weeks }, (_, i) => new Date(last.getTime() - (weeks - 1 - i) * 7 * DAY));
+
+    const insWeek = db.prepare(`INSERT INTO weekly_metrics
+      (team_id, week_start, engineers, prs_merged, deployments, failed_deployments, lead_time_hours, recovery_time_hours, new_capability_pct, ai_active_users)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+    const insAi = db.prepare('INSERT INTO ai_usage (team_id, week_start, tool, active_users, accepted_suggestions, time_saved_hours) VALUES (?, ?, ?, ?, ?, ?)');
+    const records = [];
+
+    for (const team of teams) {
+      const deployRatio = clamp(0.04 + 0.5 * (team.skill - 0.75), 0.03, 0.4);
+      weekDates.forEach((date, i) => {
+        const p = i / (weeks - 1);
+        const h = holidayFactor(date);
+        const ramp = i < weeks * 0.3 ? Math.round(team.headcount * 0.15) : 0;
+        const engineers = Math.max(3, team.headcount - ramp - (rand() < 0.1 ? 1 : 0));
+        const aiAdopt = clamp(0.3 + 0.55 * p + (team.skill - 1) * 0.3 + jitter(0.04), 0.05, 0.97);
+        const aiUsers = Math.round(engineers * aiAdopt);
+        const prsPerEng = (1.6 + 1.6 * team.skill) * (1 + 0.18 * p * team.trend) * (1 + 0.12 * aiAdopt) * noise(0.12) * h;
+        const prs = Math.max(0, Math.round(engineers * prsPerEng));
+        const deployments = Math.max(0, Math.round(prs * deployRatio * noise(0.2) + 0.4));
+        const cfr = clamp(0.2 - 0.1 * team.skill - 0.03 * p * team.trend + jitter(0.03), 0.01, 0.4);
+        let failed = 0;
+        for (let d = 0; d < deployments; d++) if (rand() < cfr) failed++;
+        const lead = clamp((30 * Math.pow(1 / team.skill, 5) * (1 - 0.25 * p * team.trend) * noise(0.18)) / Math.max(h, 0.6), 4, 500);
+        const recovery = failed ? clamp((9 / team.skill ** 2) * noise(0.4), 0.3, 96) : 0;
+        const newCap = clamp(46 + (team.skill - 1) * 25 + 6 * p * team.trend + jitter(4), 20, 80);
+        const week = isoDate(date);
+
+        insWeek.run(team.id, week, engineers, prs, deployments, failed, round1(lead), round1(recovery), round1(newCap), aiUsers);
+        records.push({ team, week, p, h, engineers, prs, lead });
+
+        for (const tool of AI_TOOLS) {
+          const users = Math.min(aiUsers, Math.round(aiUsers * tool.share(p) * noise(0.1)));
+          if (users <= 0) continue;
+          insAi.run(
+            team.id,
+            week,
+            tool.name,
+            users,
+            Math.round(users * tool.acceptedPerUser * noise(0.2) * h),
+            round1(users * tool.hoursPerUser * noise(0.2) * h),
+          );
+        }
+      });
+    }
+
+    const insSnap = db.prepare('INSERT INTO snapshots (name, closed_at, participation_rate) VALUES (?, ?, ?)');
+    const insScore = db.prepare('INSERT INTO snapshot_scores (snapshot_id, team_id, driver_key, score) VALUES (?, ?, ?, ?)');
+    const insComment = db.prepare('INSERT INTO comments (snapshot_id, team_id, driver_key, sentiment, body) VALUES (?, ?, ?, ?, ?)');
+
+    const bias = new Map();
+    for (const team of teams) for (const d of DRIVERS) bias.set(`${team.id}:${d[0]}`, jitter(6));
+
+    const snapshotCount = 4;
+    for (let s = 0; s < snapshotCount; s++) {
+      const closed = new Date(now.getTime() - (7 + (snapshotCount - 1 - s) * 91) * DAY);
+      const quarter = Math.floor(closed.getUTCMonth() / 3) + 1;
+      const snapId = Number(insSnap.run(`Q${quarter} ${closed.getUTCFullYear()} Snapshot`, isoDate(closed), Math.round((0.86 + s * 0.02 + jitter(0.01)) * 1000) / 1000).lastInsertRowid);
+
+      for (const team of teams) {
+        const scores = [];
+        for (const [key, , , , p50] of DRIVERS) {
+          const score = clamp(p50 + (team.skill - 1) * 30 + s * 1.6 * team.trend + bias.get(`${team.id}:${key}`) + jitter(3), 15, 95);
+          scores.push([key, score]);
+          insScore.run(snapId, team.id, key, round1(score));
+        }
+        const ranked = scores.filter(([k]) => COMMENTS[k]).sort((a, b) => a[1] - b[1]);
+        const picks = [...ranked.slice(0, 3), ranked[ranked.length - 1]];
+        for (const [key] of picks) {
+          const isTop = key === ranked[ranked.length - 1][0];
+          const options = COMMENTS[key].filter(([sent]) => (isTop ? sent === 'positive' : sent === 'negative'));
+          const [sentiment, body] = options[Math.floor(rand() * options.length)];
+          insComment.run(snapId, team.id, key, sentiment, body);
+        }
+      }
+    }
+
+    seedGitAndJira(db, teams, records, mulberry32(seedValue + 1));
+
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+}

@@ -1,0 +1,276 @@
+import { useEffect, useState } from 'react';
+
+export interface MetricValue {
+  value: number | null;
+  previous: number | null;
+  series?: { week: string; value: number | null }[];
+  tier?: DoraTier | null;
+}
+
+export type DoraTier = 'Elite' | 'High' | 'Medium' | 'Low';
+
+export interface Team {
+  id: number;
+  name: string;
+  group: string;
+  manager: string;
+  headcount: number;
+  jiraProject?: string;
+}
+
+export interface Snapshot {
+  id: number;
+  name: string;
+  closedAt: string;
+  participationRate: number;
+}
+
+export interface Driver {
+  key: string;
+  name: string;
+  category: string;
+  description: string;
+  p50: number;
+  p75: number;
+  p90: number;
+}
+
+export interface DriverScore extends Driver {
+  score: number | null;
+  previous: number | null;
+  comments?: number;
+  gap?: number;
+}
+
+export interface Period {
+  weeks: number;
+  start: string | null;
+  end: string | null;
+}
+
+export interface Meta {
+  teams: Team[];
+  groups: string[];
+  snapshots: Snapshot[];
+  drivers: Driver[];
+  weeks: { first: string | null; last: string | null; count: number };
+}
+
+export interface DxiTrendPoint {
+  snapshot: string;
+  closedAt: string;
+  dxi: number | null;
+  p50: number;
+  p75: number;
+  p90: number;
+}
+
+export interface ThroughputPoint {
+  week: string;
+  prsMerged: number;
+  prsPerEngineer: number | null;
+  deployments: number;
+}
+
+export interface Overview {
+  period: Period;
+  snapshot: Snapshot | null;
+  metrics: Record<string, MetricValue>;
+  throughput: ThroughputPoint[];
+  dxiTrend: DxiTrendPoint[];
+  opportunities: DriverScore[];
+}
+
+export interface TeamRow extends Team {
+  metrics: Record<string, MetricValue>;
+}
+
+export interface DxiReport {
+  snapshot: Snapshot;
+  previousSnapshot: Snapshot | null;
+  dxi: MetricValue & { p50: number; p75: number; p90: number };
+  participation: MetricValue;
+  drivers: DriverScore[];
+  outcomes: DriverScore[];
+  heatmap: { id: number; name: string; group: string; dxi: number | null; scores: Record<string, number> }[];
+  timeSavings: {
+    engineers: number;
+    minutesPerPoint: number;
+    hoursPerWeekPerPoint: number;
+    targetDxi: number;
+    hoursPerWeekAtTarget: number | null;
+  };
+}
+
+export interface Comment {
+  id: number;
+  driverKey: string;
+  sentiment: 'positive' | 'negative';
+  body: string;
+  teamId: number;
+  teamName: string;
+}
+
+export interface DoraReport {
+  period: Period;
+  metrics: Record<'deploymentFrequency' | 'leadTimeHours' | 'changeFailureRate' | 'recoveryHours', MetricValue>;
+  teams: {
+    id: number;
+    name: string;
+    group: string;
+    values: Record<string, number | null>;
+    tiers: Record<string, DoraTier | null>;
+  }[];
+}
+
+export interface AiReport {
+  period: Period;
+  tools: string[];
+  metrics: Record<'adoption' | 'weeklyActiveUsers' | 'timeSavedHours' | 'hoursPerUserPerWeek', MetricValue>;
+  usageByWeek: ({ week: string } & Record<string, number | string>)[];
+  toolSummary: {
+    tool: string;
+    weeklyActiveUsers: number;
+    acceptedSuggestions: number;
+    timeSavedHours: number;
+    hoursPerUserPerWeek: number;
+  }[];
+  teams: {
+    id: number;
+    name: string;
+    group: string;
+    adoption: number | null;
+    weeklyActiveUsers: number | null;
+    prsPerEngineer: number | null;
+    hoursSavedPerDev: number | null;
+  }[];
+}
+
+export interface GitStats {
+  prsMerged: number;
+  prsOpened: number;
+  commits: number;
+  prsPerWeek: number;
+  commitsPerWeek: number;
+  commitsPerEngineer: number | null;
+  avgPrSize: number | null;
+  largePrPct: number | null;
+  unreviewedPct: number | null;
+  reviewCommentsPerPr: number | null;
+  codingHours: number | null;
+  pickupHours: number | null;
+  reviewHours: number | null;
+  deployHours: number | null;
+  cycleTimeHours: number | null;
+}
+
+export interface GitReport {
+  period: Period;
+  metrics: Record<string, MetricValue>;
+  cycleBreakdown: { week: string; coding: number; pickup: number; review: number; deploy: number }[];
+  activity: { week: string; commits: number; prsOpened: number; prsMerged: number }[];
+  repos: ({ id: number; name: string; language: string; teamId: number; teamName: string } & GitStats)[];
+  teams: ({ id: number; name: string; group: string } & Partial<GitStats>)[];
+}
+
+export interface SprintStats {
+  committed: number;
+  added: number;
+  completed: number;
+  carriedOver: number;
+  sayDo: number | null;
+  scopeCreep: number | null;
+  carryOverPct: number | null;
+}
+
+export interface JiraStats {
+  issuesCreated: number;
+  issuesResolved: number;
+  stories: number;
+  tasks: number;
+  bugs: number;
+  bugsCreated: number;
+  createdPerWeek: number;
+  resolvedPerWeek: number;
+  storyPointsPerWeek: number;
+  cycleTimeDays: number | null;
+  leadTimeDays: number | null;
+  wip: number;
+  blockedPct: number | null;
+  bugRatio: number | null;
+  backlogGrowth: number;
+}
+
+export interface JiraReport {
+  period: Period;
+  metrics: Record<string, MetricValue>;
+  flow: { week: string; created: number; resolved: number; bugsCreated: number }[];
+  issueMix: { type: string; count: number }[];
+  backlogGrowth: number | null;
+  sprints: ({ name: string; start: string; end: string } & SprintStats)[];
+  teams: ({ id: number; name: string; group: string; jiraProject: string } & Partial<JiraStats> & Partial<SprintStats>)[];
+}
+
+export interface TeamDetailResponse {
+  team: Team;
+  overview: Overview;
+  dxi: DxiReport | null;
+  git: Record<string, MetricValue>;
+  jira: Record<string, MetricValue>;
+}
+
+export const UNAUTHORIZED_EVENT = 'dx:unauthorized';
+
+export type Role = 'admin' | 'org_viewer' | 'team_viewer';
+
+export interface AuthUser {
+  id: number;
+  email: string;
+  name: string;
+  role: Role;
+  teamId: number | null;
+  disabled: boolean;
+  createdAt: string;
+  lastLoginAt: string | null;
+}
+
+async function request<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+  const res = await fetch(`/api${path}`, {
+    method,
+    signal,
+    credentials: 'same-origin',
+    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (res.status === 401 && !path.startsWith('/auth/')) window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.error || `Request failed (${res.status})`);
+  }
+  return (res.status === 204 ? null : await res.json()) as T;
+}
+
+export const apiGet = <T,>(path: string, signal?: AbortSignal) => request<T>('GET', path, undefined, signal);
+export const apiSend = <T,>(method: 'POST' | 'PATCH' | 'DELETE', path: string, body?: unknown) => request<T>(method, path, body);
+
+export function useApi<T>(path: string | null) {
+  const [state, setState] = useState<{ data: T | null; error: string | null; loading: boolean }>({
+    data: null,
+    error: null,
+    loading: Boolean(path),
+  });
+
+  useEffect(() => {
+    if (!path) return;
+    const controller = new AbortController();
+    setState((s) => ({ ...s, loading: true, error: null }));
+    apiGet<T>(path, controller.signal)
+      .then((data) => setState({ data, error: null, loading: false }))
+      .catch((err: Error) => {
+        if (err.name !== 'AbortError') setState((s) => ({ ...s, error: err.message, loading: false }));
+      });
+    return () => controller.abort();
+  }, [path]);
+
+  return state;
+}

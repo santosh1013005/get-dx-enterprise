@@ -1,0 +1,611 @@
+// DX research: each 1-point DXI gain saves ~13 minutes per developer per week.
+const DXI_MINUTES_PER_POINT = 13;
+export const WEEK_OPTIONS = [4, 12, 26];
+
+const mean = (xs) => {
+  const v = xs.filter((x) => x != null);
+  return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
+};
+
+function doraTier(metric, value) {
+  if (value == null) return null;
+  switch (metric) {
+    case 'deploymentFrequency':
+      return value >= 1 ? 'Elite' : value >= 1 / 7 ? 'High' : value >= 1 / 30 ? 'Medium' : 'Low';
+    case 'leadTimeHours':
+      return value < 24 ? 'Elite' : value < 168 ? 'High' : value < 720 ? 'Medium' : 'Low';
+    case 'changeFailureRate':
+      return value <= 5 ? 'Elite' : value <= 10 ? 'High' : value <= 15 ? 'Medium' : 'Low';
+    case 'recoveryHours':
+      return value < 1 ? 'Elite' : value < 24 ? 'High' : value < 168 ? 'Medium' : 'Low';
+    default:
+      return null;
+  }
+}
+
+function aggregate(rows, weekCount) {
+  if (!rows.length || !weekCount) return null;
+  let eng = 0, prs = 0, dep = 0, fail = 0, leadW = 0, recW = 0, capW = 0, ai = 0;
+  for (const r of rows) {
+    eng += r.engineers;
+    prs += r.prs_merged;
+    dep += r.deployments;
+    fail += r.failed_deployments;
+    leadW += r.lead_time_hours * r.prs_merged;
+    recW += r.recovery_time_hours * r.failed_deployments;
+    capW += r.new_capability_pct * r.engineers;
+    ai += r.ai_active_users;
+  }
+  return {
+    engineerWeeks: eng,
+    engineers: eng / weekCount,
+    prsMerged: prs,
+    deployments: dep,
+    prsPerEngineer: eng ? prs / eng : null,
+    deploysPerWeek: dep / weekCount,
+    leadTimeHours: prs ? leadW / prs : null,
+    changeFailureRate: dep ? (fail / dep) * 100 : null,
+    recoveryHours: fail ? recW / fail : null,
+    newCapabilityPct: eng ? capW / eng : null,
+    aiAdoption: eng ? (ai / eng) * 100 : null,
+    aiActiveUsers: ai / weekCount,
+  };
+}
+
+function weeklySeries(rows) {
+  return groupByWeek(rows).map(([week, group]) => ({ week, ...aggregate(group, 1) }));
+}
+
+function groupByWeek(rows) {
+  const byWeek = new Map();
+  for (const r of rows) {
+    if (!byWeek.has(r.week_start)) byWeek.set(r.week_start, []);
+    byWeek.get(r.week_start).push(r);
+  }
+  return [...byWeek.entries()].sort(([a], [b]) => a.localeCompare(b));
+}
+
+function gitAggregate(rows, weekCount, engineerWeeks) {
+  if (!rows.length || !weekCount) return null;
+  let prs = 0, opened = 0, commits = 0, lines = 0, large = 0, unreviewed = 0, comments = 0;
+  let coding = 0, pickup = 0, review = 0, deploy = 0;
+  for (const r of rows) {
+    prs += r.prs_merged;
+    opened += r.prs_opened;
+    commits += r.commits;
+    lines += r.lines_added + r.lines_deleted;
+    large += r.large_prs;
+    unreviewed += r.unreviewed_prs;
+    comments += r.review_comments;
+    coding += r.coding_hours * r.prs_merged;
+    pickup += r.pickup_hours * r.prs_merged;
+    review += r.review_hours * r.prs_merged;
+    deploy += r.deploy_hours * r.prs_merged;
+  }
+  const perPr = (x) => (prs ? x / prs : null);
+  return {
+    prsMerged: prs,
+    prsOpened: opened,
+    commits,
+    prsPerWeek: prs / weekCount,
+    commitsPerWeek: commits / weekCount,
+    commitsPerEngineer: engineerWeeks ? commits / engineerWeeks : null,
+    avgPrSize: perPr(lines),
+    largePrPct: prs ? (large / prs) * 100 : null,
+    unreviewedPct: prs ? (unreviewed / prs) * 100 : null,
+    reviewCommentsPerPr: perPr(comments),
+    codingHours: perPr(coding),
+    pickupHours: perPr(pickup),
+    reviewHours: perPr(review),
+    deployHours: perPr(deploy),
+    cycleTimeHours: perPr(coding + pickup + review + deploy),
+  };
+}
+
+function jiraAggregate(rows, weekCount) {
+  if (!rows.length || !weekCount) return null;
+  let created = 0, resolved = 0, stories = 0, tasks = 0, bugs = 0, bugsCreated = 0, points = 0, cycle = 0, lead = 0, wip = 0, blocked = 0;
+  for (const r of rows) {
+    created += r.issues_created;
+    resolved += r.issues_resolved;
+    stories += r.stories_resolved;
+    tasks += r.tasks_resolved;
+    bugs += r.bugs_resolved;
+    bugsCreated += r.bugs_created;
+    points += r.story_points_completed;
+    cycle += r.cycle_time_days * r.issues_resolved;
+    lead += r.lead_time_days * r.issues_resolved;
+    wip += r.wip;
+    blocked += r.blocked;
+  }
+  return {
+    issuesCreated: created,
+    issuesResolved: resolved,
+    stories,
+    tasks,
+    bugs,
+    bugsCreated,
+    createdPerWeek: created / weekCount,
+    resolvedPerWeek: resolved / weekCount,
+    storyPointsPerWeek: points / weekCount,
+    cycleTimeDays: resolved ? cycle / resolved : null,
+    leadTimeDays: resolved ? lead / resolved : null,
+    wip: wip / weekCount,
+    blockedPct: wip ? (blocked / wip) * 100 : null,
+    bugRatio: resolved ? (bugs / resolved) * 100 : null,
+    backlogGrowth: created - resolved,
+  };
+}
+
+function sprintAggregate(sprints) {
+  if (!sprints.length) return null;
+  let committed = 0, added = 0, completed = 0, carried = 0;
+  for (const s of sprints) {
+    committed += s.committed_points;
+    added += s.added_points;
+    completed += s.completed_points;
+    carried += s.carried_over_points;
+  }
+  return {
+    committed,
+    added,
+    completed,
+    carriedOver: carried,
+    sayDo: committed ? (completed / committed) * 100 : null,
+    scopeCreep: committed ? (added / committed) * 100 : null,
+    carryOverPct: committed + added ? (carried / (committed + added)) * 100 : null,
+  };
+}
+
+export function createService(db) {
+  const teams = db
+    .prepare('SELECT id, name, group_name AS "group", manager, headcount, jira_project AS jiraProject FROM teams ORDER BY group_name, name')
+    .all()
+    .map((t) => ({ ...t }));
+  const teamById = new Map(teams.map((t) => [t.id, t]));
+  const allWeeks = db.prepare('SELECT DISTINCT week_start AS w FROM weekly_metrics ORDER BY w').all().map((r) => r.w);
+  const drivers = db
+    .prepare('SELECT key, name, category, description, p50, p75, p90 FROM drivers ORDER BY sort_order')
+    .all()
+    .map((d) => ({ ...d }));
+  const coreDrivers = drivers.filter((d) => d.category !== 'Outcome');
+  const outcomeDrivers = drivers.filter((d) => d.category === 'Outcome');
+  const snapshots = db
+    .prepare('SELECT id, name, closed_at AS closedAt, participation_rate AS participationRate FROM snapshots ORDER BY closed_at')
+    .all()
+    .map((s) => ({ ...s }));
+  const benchDxi = {
+    p50: mean(coreDrivers.map((d) => d.p50)),
+    p75: mean(coreDrivers.map((d) => d.p75)),
+    p90: mean(coreDrivers.map((d) => d.p90)),
+  };
+
+  const scoreStmt = db.prepare(`SELECT ss.team_id AS teamId, ss.driver_key AS driverKey, ss.score, t.headcount
+    FROM snapshot_scores ss JOIN teams t ON t.id = ss.team_id WHERE ss.snapshot_id = ?`);
+  const weeklyAll = db.prepare('SELECT * FROM weekly_metrics WHERE week_start BETWEEN ? AND ?');
+  const weeklyTeam = db.prepare('SELECT * FROM weekly_metrics WHERE week_start BETWEEN ? AND ? AND team_id = ?');
+  const aiSavedAll = db.prepare('SELECT COALESCE(SUM(time_saved_hours), 0) AS h FROM ai_usage WHERE week_start BETWEEN ? AND ?');
+  const aiSavedTeam = db.prepare('SELECT COALESCE(SUM(time_saved_hours), 0) AS h FROM ai_usage WHERE week_start BETWEEN ? AND ? AND team_id = ?');
+  const aiByToolAll = db.prepare(`SELECT week_start AS week, tool, SUM(active_users) AS users, SUM(accepted_suggestions) AS accepted,
+    SUM(time_saved_hours) AS saved FROM ai_usage WHERE week_start BETWEEN ? AND ? GROUP BY week_start, tool ORDER BY week_start`);
+  const aiByToolTeam = db.prepare(`SELECT week_start AS week, tool, SUM(active_users) AS users, SUM(accepted_suggestions) AS accepted,
+    SUM(time_saved_hours) AS saved FROM ai_usage WHERE week_start BETWEEN ? AND ? AND team_id = ? GROUP BY week_start, tool ORDER BY week_start`);
+  const commentStmt = db.prepare(`SELECT c.id, c.driver_key AS driverKey, c.sentiment, c.body, t.id AS teamId, t.name AS teamName
+    FROM comments c JOIN teams t ON t.id = c.team_id WHERE c.snapshot_id = ? ORDER BY c.id`);
+
+  const windows = (n) => ({ cur: allWeeks.slice(-n), prev: allWeeks.slice(-2 * n, -n) });
+
+  const rangeQuery = (table) => ({
+    all: db.prepare(`SELECT * FROM ${table} WHERE week_start BETWEEN ? AND ?`),
+    team: db.prepare(`SELECT * FROM ${table} WHERE week_start BETWEEN ? AND ? AND team_id = ?`),
+  });
+  const gitQ = rangeQuery('git_weekly');
+  const jiraQ = rangeQuery('jira_weekly');
+  const sprintAll = db.prepare('SELECT * FROM jira_sprints WHERE start_date >= ? AND end_date <= ? ORDER BY start_date');
+  const sprintTeam = db.prepare('SELECT * FROM jira_sprints WHERE start_date >= ? AND end_date <= ? AND team_id = ? ORDER BY start_date');
+  const repositories = db
+    .prepare('SELECT r.id, r.name, r.language, r.team_id AS teamId, t.name AS teamName FROM repositories r JOIN teams t ON t.id = r.team_id')
+    .all()
+    .map((r) => ({ ...r }));
+
+  function rangeRows(q, weeks, teamId) {
+    if (!weeks.length) return [];
+    return teamId ? q.team.all(weeks[0], weeks.at(-1), teamId) : q.all.all(weeks[0], weeks.at(-1));
+  }
+
+  const addDays = (iso, days) => new Date(Date.parse(`${iso}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+
+  function sprintRows(weeks, teamId) {
+    if (!weeks.length) return [];
+    const end = addDays(weeks.at(-1), 6);
+    return teamId ? sprintTeam.all(weeks[0], end, teamId) : sprintAll.all(weeks[0], end);
+  }
+
+  const engineerWeeks = (weeks, teamId) => aggregate(weeklyRows(weeks, teamId), weeks.length)?.engineerWeeks ?? 0;
+  const period = (cur) => ({ weeks: cur.length, start: cur[0] ?? null, end: cur.at(-1) ?? null });
+  const metricSet = (keys, a, b, series) =>
+    Object.fromEntries(
+      keys.map((k) => [
+        k,
+        { value: a?.[k] ?? null, previous: b?.[k] ?? null, ...(series ? { series: series.map((s) => ({ week: s.week, value: s[k] ?? null })) } : {}) },
+      ]),
+    );
+
+  function weeklyRows(weeks, teamId) {
+    if (!weeks.length) return [];
+    return teamId ? weeklyTeam.all(weeks[0], weeks.at(-1), teamId) : weeklyAll.all(weeks[0], weeks.at(-1));
+  }
+
+  function aiSaved(weeks, teamId) {
+    if (!weeks.length) return 0;
+    return (teamId ? aiSavedTeam.get(weeks[0], weeks.at(-1), teamId) : aiSavedAll.get(weeks[0], weeks.at(-1))).h;
+  }
+
+  function driverScores(snapshotId, teamId) {
+    if (snapshotId == null) return null;
+    const rows = scoreStmt.all(snapshotId).filter((r) => teamId == null || r.teamId === teamId);
+    if (!rows.length) return null;
+    const acc = {};
+    for (const r of rows) {
+      acc[r.driverKey] ??= { sum: 0, w: 0 };
+      acc[r.driverKey].sum += r.score * r.headcount;
+      acc[r.driverKey].w += r.headcount;
+    }
+    return Object.fromEntries(Object.entries(acc).map(([k, v]) => [k, v.sum / v.w]));
+  }
+
+  const dxiOf = (scores) => (scores ? mean(coreDrivers.map((d) => scores[d.key])) : null);
+
+  function snapshotPair(snapshotId) {
+    const idx = snapshotId == null ? snapshots.length - 1 : snapshots.findIndex((s) => s.id === snapshotId);
+    return { current: snapshots[idx] ?? null, previous: idx > 0 ? snapshots[idx - 1] : null };
+  }
+
+  const headcountOf = (teamId) => (teamId ? teamById.get(teamId).headcount : teams.reduce((a, t) => a + t.headcount, 0));
+
+  function meta() {
+    return {
+      teams,
+      groups: [...new Set(teams.map((t) => t.group))],
+      snapshots,
+      drivers,
+      weeks: { first: allWeeks[0] ?? null, last: allWeeks.at(-1) ?? null, count: allWeeks.length },
+    };
+  }
+
+  function overview(weeks, teamId = null) {
+    const { cur, prev } = windows(weeks);
+    const curRows = weeklyRows(cur, teamId);
+    const a = aggregate(curRows, cur.length) ?? {};
+    const b = aggregate(weeklyRows(prev, teamId), prev.length) ?? {};
+    const series = weeklySeries(curRows);
+    const { current, previous } = snapshotPair();
+    const s1 = driverScores(current?.id, teamId);
+    const s0 = driverScores(previous?.id, teamId);
+
+    const m = (key) => ({
+      value: a[key] ?? null,
+      previous: b[key] ?? null,
+      series: series.map((r) => ({ week: r.week, value: r[key] })),
+    });
+    const survey = (key) => ({ value: s1?.[key] ?? null, previous: s0?.[key] ?? null });
+    const aiCur = aiSaved(cur, teamId);
+    const aiPrev = aiSaved(prev, teamId);
+
+    return {
+      period: { weeks: cur.length, start: cur[0] ?? null, end: cur.at(-1) ?? null },
+      snapshot: current,
+      metrics: {
+        prsPerEngineer: m('prsPerEngineer'),
+        leadTimeHours: m('leadTimeHours'),
+        deploysPerWeek: m('deploysPerWeek'),
+        changeFailureRate: m('changeFailureRate'),
+        recoveryHours: m('recoveryHours'),
+        newCapabilityPct: m('newCapabilityPct'),
+        aiAdoption: m('aiAdoption'),
+        aiHoursSavedPerDev: {
+          value: a.engineerWeeks ? aiCur / a.engineerWeeks : null,
+          previous: b.engineerWeeks ? aiPrev / b.engineerWeeks : null,
+        },
+        dxi: { value: dxiOf(s1), previous: dxiOf(s0) },
+        easeOfDelivery: survey('ease_of_delivery'),
+        perceivedRate: survey('perceived_rate'),
+        perceivedQuality: survey('perceived_quality'),
+        participation: {
+          value: current ? current.participationRate * 100 : null,
+          previous: previous ? previous.participationRate * 100 : null,
+        },
+      },
+      throughput: series.map((r) => ({
+        week: r.week,
+        prsMerged: r.prsMerged,
+        prsPerEngineer: r.prsPerEngineer,
+        deployments: r.deployments,
+      })),
+      dxiTrend: snapshots.map((s) => ({
+        snapshot: s.name,
+        closedAt: s.closedAt,
+        dxi: dxiOf(driverScores(s.id, teamId)),
+        ...benchDxi,
+      })),
+      opportunities: s1
+        ? coreDrivers
+            .map((d) => ({ ...d, score: s1[d.key], previous: s0?.[d.key] ?? null, gap: s1[d.key] - d.p75 }))
+            .sort((x, y) => x.gap - y.gap)
+            .slice(0, 5)
+        : [],
+    };
+  }
+
+  const TEAM_METRICS = ['prsPerEngineer', 'leadTimeHours', 'deploysPerWeek', 'changeFailureRate', 'recoveryHours', 'newCapabilityPct', 'aiAdoption'];
+
+  function teamComparison(weeks) {
+    const { cur, prev } = windows(weeks);
+    const { current, previous } = snapshotPair();
+    return teams.map((t) => {
+      const a = aggregate(weeklyRows(cur, t.id), cur.length) ?? {};
+      const b = aggregate(weeklyRows(prev, t.id), prev.length) ?? {};
+      const metrics = Object.fromEntries(TEAM_METRICS.map((k) => [k, { value: a[k] ?? null, previous: b[k] ?? null }]));
+      metrics.dxi = { value: dxiOf(driverScores(current?.id, t.id)), previous: dxiOf(driverScores(previous?.id, t.id)) };
+      return { ...t, metrics };
+    });
+  }
+
+  function dxiReport(snapshotId, teamId = null) {
+    const { current, previous } = snapshotPair(snapshotId);
+    if (!current) return null;
+    const s1 = driverScores(current.id, teamId) ?? {};
+    const s0 = driverScores(previous?.id, teamId);
+    const dxi = dxiOf(s1);
+    const engineers = headcountOf(teamId);
+    const commentCounts = {};
+    for (const c of commentStmt.all(current.id)) {
+      if (teamId == null || c.teamId === teamId) commentCounts[c.driverKey] = (commentCounts[c.driverKey] ?? 0) + 1;
+    }
+    const withScores = (d) => ({ ...d, score: s1[d.key] ?? null, previous: s0?.[d.key] ?? null, comments: commentCounts[d.key] ?? 0 });
+
+    return {
+      snapshot: current,
+      previousSnapshot: previous,
+      dxi: { value: dxi, previous: dxiOf(s0), ...benchDxi },
+      participation: { value: current.participationRate * 100, previous: previous ? previous.participationRate * 100 : null },
+      drivers: coreDrivers.map(withScores),
+      outcomes: outcomeDrivers.map(withScores),
+      heatmap: (teamId ? [teamById.get(teamId)] : teams).map((t) => {
+        const s = driverScores(current.id, t.id) ?? {};
+        return { id: t.id, name: t.name, group: t.group, dxi: dxiOf(s), scores: s };
+      }),
+      timeSavings: {
+        engineers,
+        minutesPerPoint: DXI_MINUTES_PER_POINT,
+        hoursPerWeekPerPoint: (engineers * DXI_MINUTES_PER_POINT) / 60,
+        targetDxi: benchDxi.p75,
+        hoursPerWeekAtTarget: dxi == null ? null : (Math.max(0, benchDxi.p75 - dxi) * engineers * DXI_MINUTES_PER_POINT) / 60,
+      },
+    };
+  }
+
+  function comments(snapshotId, { driver, teamId } = {}) {
+    return commentStmt
+      .all(snapshotId)
+      .filter((c) => (!driver || c.driverKey === driver) && (teamId == null || c.teamId === teamId))
+      .map((c) => ({ ...c }));
+  }
+
+  function dora(weeks, teamId = null) {
+    const { cur, prev } = windows(weeks);
+    const nTeams = teamId ? 1 : teams.length;
+    const curRows = weeklyRows(cur, teamId);
+    const a = aggregate(curRows, cur.length) ?? {};
+    const b = aggregate(weeklyRows(prev, teamId), prev.length) ?? {};
+    const series = weeklySeries(curRows);
+    const perDay = (agg) => (agg.deploysPerWeek == null ? null : agg.deploysPerWeek / nTeams / 7);
+
+    const metric = (key, value, previous, seriesFn) => ({
+      value,
+      previous,
+      tier: doraTier(key, value),
+      series: series.map((r) => ({ week: r.week, value: seriesFn(r) })),
+    });
+
+    return {
+      period: { weeks: cur.length, start: cur[0] ?? null, end: cur.at(-1) ?? null },
+      metrics: {
+        deploymentFrequency: metric('deploymentFrequency', perDay(a), perDay(b), (r) => r.deployments / nTeams / 7),
+        leadTimeHours: metric('leadTimeHours', a.leadTimeHours ?? null, b.leadTimeHours ?? null, (r) => r.leadTimeHours),
+        changeFailureRate: metric('changeFailureRate', a.changeFailureRate ?? null, b.changeFailureRate ?? null, (r) => r.changeFailureRate),
+        recoveryHours: metric('recoveryHours', a.recoveryHours ?? null, b.recoveryHours ?? null, (r) => r.recoveryHours),
+      },
+      teams: (teamId ? [teamById.get(teamId)] : teams).map((t) => {
+        const ta = aggregate(weeklyRows(cur, t.id), cur.length) ?? {};
+        const values = {
+          deploymentFrequency: ta.deploysPerWeek == null ? null : ta.deploysPerWeek / 7,
+          leadTimeHours: ta.leadTimeHours ?? null,
+          changeFailureRate: ta.changeFailureRate ?? null,
+          recoveryHours: ta.recoveryHours ?? null,
+        };
+        const tiers = Object.fromEntries(Object.entries(values).map(([k, v]) => [k, doraTier(k, v)]));
+        return { id: t.id, name: t.name, group: t.group, values, tiers };
+      }),
+    };
+  }
+
+  function ai(weeks, teamId = null) {
+    const { cur, prev } = windows(weeks);
+    const a = aggregate(weeklyRows(cur, teamId), cur.length) ?? {};
+    const b = aggregate(weeklyRows(prev, teamId), prev.length) ?? {};
+    const rows = cur.length
+      ? teamId
+        ? aiByToolTeam.all(cur[0], cur.at(-1), teamId)
+        : aiByToolAll.all(cur[0], cur.at(-1))
+      : [];
+
+    const toolNames = [...new Set(rows.map((r) => r.tool))];
+    const byWeek = new Map(cur.map((w) => [w, { week: w }]));
+    const toolTotals = new Map();
+    for (const r of rows) {
+      byWeek.get(r.week)[r.tool] = r.users;
+      const t = toolTotals.get(r.tool) ?? { tool: r.tool, userWeeks: 0, accepted: 0, saved: 0 };
+      t.userWeeks += r.users;
+      t.accepted += r.accepted;
+      t.saved += r.saved;
+      toolTotals.set(r.tool, t);
+    }
+    const savedCur = aiSaved(cur, teamId);
+    const savedPrev = aiSaved(prev, teamId);
+    const userWeeksCur = a.aiActiveUsers != null ? a.aiActiveUsers * cur.length : 0;
+    const userWeeksPrev = b.aiActiveUsers != null ? b.aiActiveUsers * prev.length : 0;
+
+    return {
+      period: { weeks: cur.length, start: cur[0] ?? null, end: cur.at(-1) ?? null },
+      tools: toolNames,
+      metrics: {
+        adoption: { value: a.aiAdoption ?? null, previous: b.aiAdoption ?? null },
+        weeklyActiveUsers: { value: a.aiActiveUsers ?? null, previous: b.aiActiveUsers ?? null },
+        timeSavedHours: { value: savedCur, previous: prev.length ? savedPrev : null },
+        hoursPerUserPerWeek: {
+          value: userWeeksCur ? savedCur / userWeeksCur : null,
+          previous: userWeeksPrev ? savedPrev / userWeeksPrev : null,
+        },
+      },
+      usageByWeek: [...byWeek.values()],
+      toolSummary: [...toolTotals.values()]
+        .map((t) => ({
+          tool: t.tool,
+          weeklyActiveUsers: t.userWeeks / cur.length,
+          acceptedSuggestions: t.accepted,
+          timeSavedHours: t.saved,
+          hoursPerUserPerWeek: t.userWeeks ? t.saved / t.userWeeks : 0,
+        }))
+        .sort((x, y) => y.weeklyActiveUsers - x.weeklyActiveUsers),
+      teams: (teamId ? [teamById.get(teamId)] : teams).map((t) => {
+        const ta = aggregate(weeklyRows(cur, t.id), cur.length) ?? {};
+        const saved = aiSaved(cur, t.id);
+        return {
+          id: t.id,
+          name: t.name,
+          group: t.group,
+          adoption: ta.aiAdoption ?? null,
+          weeklyActiveUsers: ta.aiActiveUsers ?? null,
+          prsPerEngineer: ta.prsPerEngineer ?? null,
+          hoursSavedPerDev: ta.engineerWeeks ? saved / ta.engineerWeeks : null,
+        };
+      }),
+    };
+  }
+
+  function git(weeks, teamId = null) {
+    const { cur, prev } = windows(weeks);
+    const curRows = rangeRows(gitQ, cur, teamId);
+    const a = gitAggregate(curRows, cur.length, engineerWeeks(cur, teamId));
+    const b = gitAggregate(rangeRows(gitQ, prev, teamId), prev.length, engineerWeeks(prev, teamId));
+    const engByWeek = new Map();
+    for (const r of weeklyRows(cur, teamId)) engByWeek.set(r.week_start, (engByWeek.get(r.week_start) ?? 0) + r.engineers);
+    const series = groupByWeek(curRows).map(([week, rows]) => ({ week, ...gitAggregate(rows, 1, engByWeek.get(week)) }));
+
+    const byRepo = new Map();
+    for (const r of curRows) {
+      if (!byRepo.has(r.repo_id)) byRepo.set(r.repo_id, []);
+      byRepo.get(r.repo_id).push(r);
+    }
+
+    return {
+      period: period(cur),
+      metrics: metricSet(
+        ['cycleTimeHours', 'codingHours', 'pickupHours', 'reviewHours', 'deployHours', 'avgPrSize', 'prsPerWeek', 'commitsPerWeek', 'commitsPerEngineer', 'reviewCommentsPerPr', 'unreviewedPct', 'largePrPct'],
+        a,
+        b,
+        series,
+      ),
+      cycleBreakdown: series.map((s) => ({ week: s.week, coding: s.codingHours, pickup: s.pickupHours, review: s.reviewHours, deploy: s.deployHours })),
+      activity: series.map((s) => ({ week: s.week, commits: s.commits, prsOpened: s.prsOpened, prsMerged: s.prsMerged })),
+      repos: repositories
+        .filter((r) => byRepo.has(r.id))
+        .map((r) => ({ ...r, ...gitAggregate(byRepo.get(r.id), cur.length, 0) }))
+        .sort((x, y) => y.prsMerged - x.prsMerged),
+      teams: (teamId ? [teamById.get(teamId)] : teams).map((t) => ({
+        id: t.id,
+        name: t.name,
+        group: t.group,
+        ...gitAggregate(curRows.filter((r) => r.team_id === t.id), cur.length, engineerWeeks(cur, t.id)),
+      })),
+    };
+  }
+
+  function jira(weeks, teamId = null) {
+    const { cur, prev } = windows(weeks);
+    const curRows = rangeRows(jiraQ, cur, teamId);
+    const curSprints = sprintRows(cur, teamId);
+    const a = { ...jiraAggregate(curRows, cur.length), ...sprintAggregate(curSprints) };
+    const b = { ...jiraAggregate(rangeRows(jiraQ, prev, teamId), prev.length), ...sprintAggregate(sprintRows(prev, teamId)) };
+    const series = groupByWeek(curRows).map(([week, rows]) => ({ week, ...jiraAggregate(rows, 1) }));
+
+    const sprintGroups = new Map();
+    for (const s of curSprints) {
+      if (!sprintGroups.has(s.start_date)) sprintGroups.set(s.start_date, []);
+      sprintGroups.get(s.start_date).push(s);
+    }
+
+    const sprints = [...sprintGroups.entries()].map(([start, group]) => ({
+      name: teamId ? group[0].name : `Sprint ending ${group[0].end_date}`,
+      start,
+      end: group[0].end_date,
+      ...sprintAggregate(group),
+    }));
+    const metrics = metricSet(
+      ['resolvedPerWeek', 'cycleTimeDays', 'leadTimeDays', 'storyPointsPerWeek', 'wip', 'blockedPct', 'bugRatio', 'sayDo', 'scopeCreep', 'carryOverPct'],
+      a,
+      b,
+      series,
+    );
+    for (const k of ['sayDo', 'scopeCreep', 'carryOverPct']) metrics[k].series = sprints.map((s) => ({ week: s.start, value: s[k] }));
+
+    return {
+      period: period(cur),
+      metrics,
+      flow: series.map((s) => ({ week: s.week, created: s.issuesCreated, resolved: s.issuesResolved, bugsCreated: s.bugsCreated })),
+      issueMix: [
+        { type: 'Stories', count: a.stories ?? 0 },
+        { type: 'Tasks', count: a.tasks ?? 0 },
+        { type: 'Bugs', count: a.bugs ?? 0 },
+      ],
+      backlogGrowth: a.backlogGrowth ?? null,
+      sprints,
+      teams: (teamId ? [teamById.get(teamId)] : teams).map((t) => ({
+        id: t.id,
+        name: t.name,
+        group: t.group,
+        jiraProject: t.jiraProject,
+        ...jiraAggregate(curRows.filter((r) => r.team_id === t.id), cur.length),
+        ...sprintAggregate(curSprints.filter((s) => s.team_id === t.id)),
+      })),
+    };
+  }
+
+  function teamDetail(teamId, weeks) {
+    const team = teamById.get(teamId);
+    if (!team) return null;
+    return {
+      team,
+      overview: overview(weeks, teamId),
+      dxi: dxiReport(null, teamId),
+      git: git(weeks, teamId).metrics,
+      jira: jira(weeks, teamId).metrics,
+    };
+  }
+
+  return {
+    hasTeam: (id) => teamById.has(id),
+    hasSnapshot: (id) => snapshots.some((s) => s.id === id),
+    meta,
+    overview,
+    teamComparison,
+    teamDetail,
+    dxiReport,
+    comments,
+    dora,
+    ai,
+    git,
+    jira,
+  };
+}
