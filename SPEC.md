@@ -7,7 +7,7 @@
 | Product      | DX Enterprise – Developer Productivity Platform |
 | Version      | 1.0.0 (`package.json`)                   |
 | Status       | Draft – sample data only                 |
-| Last updated | 2026-12-16 (authentication disabled by default via `AUTH_ENABLED`) |
+| Last updated | 2026-12-16 (Apache DevLake sync job) |
 
 ---
 
@@ -22,9 +22,9 @@ DX Enterprise is a full-stack engineering intelligence app modelled on the [DX](
 - **Git metrics** – PR cycle time stages, PR size, review health, code activity
 - **Jira metrics** – issue flow, cycle/lead time, velocity, sprint predictability
 
-**In scope:** read-only dashboards over a local SQLite database populated with deterministic sample data. Built-in email/password authentication, role-based authorization and admin user management (§4.3) are implemented but **disabled by default**; set `AUTH_ENABLED=true` to turn them on.
+**In scope:** read-only dashboards over a local SQLite database populated either with deterministic sample data (§8) or by a sync job from [Apache DevLake](https://devlake.apache.org) (§8a), which collects GitHub/GitLab, CI/CD and Jira data. Built-in email/password authentication, role-based authorization and admin user management (§4.3) are implemented but **disabled by default**; set `AUTH_ENABLED=true` to turn them on.
 
-**Out of scope (current):** single sign-on (OIDC/SAML), real data ingestion (GitHub, CI/CD, Jira, incident and survey tools), write APIs for metric data, multi-tenancy.
+**Out of scope (current):** single sign-on (OIDC/SAML), ingestion of survey (DXI) and AI-tool usage data, scheduled/incremental sync (the DevLake sync is a manual full rebuild), write APIs for metric data, multi-tenancy.
 
 ## 2. Architecture
 
@@ -36,6 +36,8 @@ Express 5 API (:4000)  ──► service.js (aggregation + metric formulas)
    │                              │
    │ serves client/dist in prod   ▼
    ▼                        SQLite (node:sqlite) server/data/dx.db
+                                  ▲
+   npm run sync:devlake ──────────┘  reads Apache DevLake MySQL (domain layer), rebuilds data tables
 ```
 
 | Layer    | Tech                                                                | Location          |
@@ -51,10 +53,15 @@ Key modules:
 | ------------------------ | ------------------------------------------------------------------------- |
 | `server/src/index.js`    | `createApp(db, { authEnabled = AUTH_ENABLED === 'true', ...authOptions })` – security headers, routes, optional auth wiring, team scoping, static hosting, error handler; on start auto-seeds if any table is missing and, when auth is enabled, bootstraps the first admin |
 | `server/src/auth.js`     | `createAuth(db)` – password hashing, sessions, login rate limiting, same-origin check, `requireAuth`/`requireRole`, `/api/auth/*` and `/api/users/*` routers; `createUser()`, `ensureBootstrapAdmin()` |
-| `server/src/db.js`       | `SCHEMA`, `TABLES`, `AUTH_SCHEMA`, `ensureAuthSchema()`, `openDb()`, `isSeeded()` |
+| `server/src/db.js`       | `SCHEMA`, `TABLES`, `AUTH_SCHEMA`, `ensureAuthSchema()`, `openDb()`, `isSeeded()`, `resetSchema()` |
 | `server/src/service.js`  | `createService(db)` – all aggregations and metric formulas                |
-| `server/src/seed.js`     | Deterministic sample data generator (`seed(db, { weeks, now, seedValue })`) |
+| `server/src/seed.js`     | Deterministic sample data generator (`seed(db, { weeks, now, seedValue })`); exports `insertDrivers()`, `lastCompleteWeekStart()` |
 | `server/src/seed-cli.js` | `npm run seed` entry point; prints row counts                             |
+| `server/src/devlake/source.js` | `readDevLake(url, { since, projects })` – read-only MySQL queries against the DevLake domain layer; detects optional tables/columns |
+| `server/src/devlake/transform.js` | Pure `transform(raw, { weekList, now, teamConfig })` mapping DevLake rows to this app's tables (§8a) |
+| `server/src/devlake/load.js` | `loadDevLake(db, data, { syncedAt, details })` – rebuilds all data tables in one transaction |
+| `server/src/sync-devlake-cli.js` | `npm run sync:devlake` entry point |
+| `devlake/docker-compose.yml`, `devlake/env.example` | Local DevLake v1.0.3 stack (MySQL, DevLake, config-ui, Grafana) |
 | `client/src/lib/api.ts`  | Typed API response models, `apiGet`/`apiSend`, fetch hook; broadcasts `dx:unauthorized` on 401 |
 | `client/src/lib/auth.tsx` | `AuthProvider` / `useAuth` – current user, login, logout, role labels  |
 | `client/src/lib/metrics.ts` | Metric display definitions (label, unit, polarity, help), Core 4 layout, heat/benchmark colouring |
@@ -72,6 +79,10 @@ Key modules:
 | `ADMIN_PASSWORD` | generated               | Bootstrap admin password (≥ 12 chars). If unset, a random password is generated and printed once to the server log |
 | `NODE_ENV`       | –                       | `production` adds `Secure` to the session cookie (serve over HTTPS) |
 | `TRUST_PROXY`    | unset                   | Express `trust proxy` (hop count or address list) so rate limiting sees real client IPs behind a load balancer |
+| `DEVLAKE_DB_URL` | – (required for sync)   | DevLake MySQL URL, e.g. `mysql://merico:merico@localhost:3306/lake` |
+| `DEVLAKE_PROJECTS` | all projects          | Comma-separated DevLake project names to sync |
+| `DEVLAKE_TEAMS_FILE` | `server/devlake-teams.json` | Optional per-project overrides `{ name, group, manager, headcount, jiraProject }` (see `server/devlake-teams.example.json`) |
+| `SYNC_WEEKS`     | `52`                    | Number of complete weeks to sync |
 
 | Command               | Effect                                                     |
 | --------------------- | ---------------------------------------------------------- |
@@ -81,6 +92,8 @@ Key modules:
 | `npm run build`       | Build client to `client/dist`                              |
 | `npm start`           | Serve API and built SPA on :4000                           |
 | `npm test`            | Run server integration tests                               |
+| `npm run devlake:up` / `devlake:down` | Start/stop the local DevLake stack (needs `devlake/.env`); config-ui :4100, Grafana :3002, API :8080, MySQL :3306 (all bound to 127.0.0.1) |
+| `npm run sync:devlake` | Replace all data tables with data from DevLake (§8a); restart the server afterwards. `npm run seed` reverts to sample data |
 
 ## 4. Functional requirements
 
@@ -110,6 +123,8 @@ Key modules:
 When auth is enabled and there is no valid session, every route renders the **Sign in** page in place (the URL is kept, so the user lands on the requested page after signing in). When auth is disabled there is no sign-in page; `/account` and `/admin/users` are not registered, and the sidebar footer shows "Guest" / "Sign-in disabled" without Account/Sign out controls.
 
 Navigation sections: **Dashboards** (Org, DORA, DXI, AI), **Data sources** (Git, Jira), **Organization** (Teams), **Administration** (Users – admin only). The sidebar footer shows the signed-in user and role, an Account link and a Sign out button.
+
+The top bar shows a data-source badge from `/api/meta` `source` (**Sample data** or **DevLake**, with the last sync time as a tooltip) next to "Data through".
 
 ### 4.3 Authentication and authorization
 
@@ -165,7 +180,7 @@ A **period** is `{ weeks, start, end }` (ISO week-start dates, Mondays).
 | Endpoint | Params | Success | Errors | Response (top-level keys) |
 | --- | --- | --- | --- | --- |
 | `/health` (public) | – | 200 | – | `{ status: 'ok' }` |
-| `/meta` | – | 200 | – | `teams[]`, `groups[]`, `snapshots[]`, `drivers[]`, `weeks { first, last, count }` (team_viewer: own team/group only) |
+| `/meta` | – | 200 | – | `teams[]`, `groups[]`, `snapshots[]`, `drivers[]`, `weeks { first, last, count }`, `source { kind: 'sample'\|'devlake', syncedAt }` (team_viewer: own team/group only) |
 | `/overview` | `weeks`, `team` | 200 | 400 | `period`, `snapshot`, `metrics` (Core 4 MetricValues), `throughput[]`, `dxiTrend[]`, `opportunities[]` (≤ 5) |
 | `/dora` | `weeks`, `team` | 200 | 400 | `period`, `metrics` (`deploymentFrequency`, `leadTimeHours`, `changeFailureRate`, `recoveryHours` with `tier` + `series`), `teams[] { values, tiers }` |
 | `/ai` | `weeks`, `team` | 200 | 400 | `period`, `tools[]`, `metrics` (`adoption`, `weeklyActiveUsers`, `timeSavedHours`, `hoursPerUserPerWeek`), `usageByWeek[]`, `toolSummary[]`, `teams[]` |
@@ -198,6 +213,9 @@ SQLite schema defined in `server/src/db.js` (`SCHEMA`). All child tables cascade
 | `snapshots` | `id` | `name`, `closed_at`, `participation_rate` (0–1) |
 | `snapshot_scores` | `(snapshot_id, team_id, driver_key)` | `score` (0–100) |
 | `comments` | `id` | `snapshot_id`, `team_id`, `driver_key`, `sentiment` (`positive`/`negative`), `body` |
+| `data_source` | `id` (always 1) | `kind` (CHECK `sample`/`devlake`), `synced_at`, `details` (JSON) |
+
+`data_source` was added to `TABLES`, so existing databases created before it are reseeded with sample data on next start. `resetSchema()` drops and recreates every table in `TABLES`; both `seed()` and `loadDevLake()` use it.
 
 Indexes: `week_start` (+`team_id`) on weekly tables; `(start_date, team_id)` on `jira_sprints`; `(snapshot_id, driver_key)` on `comments`.
 
@@ -290,6 +308,22 @@ Sprints are included in a window when `start_date ≥ first week` and `end_date 
 - Git and Jira data are derived from the same weekly PR and lead-time figures so all dashboards are consistent. Sprints are 2 weeks.
 - Re-seeding drops and recreates all tables.
 
+## 8a. DevLake sync
+
+`npm run sync:devlake` reads the DevLake (v1.0.x) domain layer and **replaces** all data tables in one transaction (users/sessions kept). The window is the last `SYNC_WEEKS` complete Monday-start weeks (UTC). The service caches teams/weeks at start-up, so the server must be restarted after a sync. If no projects are found the local DB is left unchanged.
+
+| This app | From DevLake |
+| --- | --- |
+| Teams | One per DevLake project (sorted by name). Defaults: group `DevLake`, manager `—`, headcount = distinct PR authors merging in the last 12 weeks (≥ 1), `jira_project` = most common issue-key prefix. Overridable via `DEVLAKE_TEAMS_FILE` |
+| Ownership | `project_mapping` (`repos`, `boards`, `cicd_scopes`); a scope mapped to several projects is counted once under the first (warning) |
+| `git_weekly` | `pull_requests` (+ `additions`/`deletions`), `pull_request_comments` (excluding the author's own), `commits`/`repo_commits`, stage times from `project_pr_metrics` (minutes → hours, mean over merged PRs, missing = 0). Large PR = > 500 changed lines; unreviewed = no non-author comments |
+| `weekly_metrics` | engineers = distinct PR authors per week; lead time = mean `pr_cycle_time` of merged PRs; deployments = `cicd_deployments` with `result = SUCCESS` and `environment = PRODUCTION` by finish week; failed = deployments linked in `project_incident_deployment_relationships`; recovery = latest linked incident resolution − deployment finish; `new_capability_pct` = stories ÷ resolved issues × 100; `ai_active_users` = 0 |
+| `jira_weekly` | `issues` via `board_issues`. `REQUIREMENT`/`STORY` → stories, `BUG` → bugs, others → tasks; incidents, epics and sub-tasks excluded. Cycle time = resolution − first `IN_PROGRESS` in `issue_changelogs` (else created). WIP/blocked evaluated at week end from changelog history (current status if no history); blocked = original status matching `block|imped|on hold` |
+| `jira_sprints` | Finished `sprints` (via `board_sprints`) started within the window. Committed = points of `sprint_issues` created at or before sprint start, added = created after; completed = resolved within the sprint; DevLake's `committed_story_point`/`completed_story_point` win when > 0 |
+| Survey, AI | Not available in DevLake: `snapshots`, `snapshot_scores`, `comments`, `ai_usage` stay empty (DXI page shows no snapshot, `/dxi` → 404; AI page is empty) |
+
+Every team × week and repo × week gets a row so series have no gaps. Missing optional DevLake tables produce warnings and empty metrics rather than failures. Jira changelog collection must be enabled in DevLake (`ENABLE_SUBTASKS_BY_DEFAULT` in `devlake/env.example`).
+
 ## 9. Non-functional requirements
 
 - **NFR-1** No native build dependencies (uses `node:sqlite`).
@@ -308,7 +342,7 @@ Sprints are included in a window when `start_date ≥ first week` and `end_date 
 | # | Test | Asserts |
 | --- | --- | --- |
 | T0 | auth disabled | `/auth/config` → `{ enabled: false }`; data endpoints public; `/auth/me`, `/auth/login`, `/users` → 404 |
-| T1 | meta | 10 teams, 4 snapshots, 52 weeks |
+| T1 | meta | 10 teams, 4 snapshots, 52 weeks, `source.kind = 'sample'` |
 | T2 | overview | Core 4 metrics have numeric value + previous; 12-point series; 5 opportunities |
 | T3 | team filter | Team scope changes results; unknown team → 400 |
 | T4 | dora | Valid tier; 10 teams |
@@ -333,11 +367,25 @@ Sprints are included in a window when `start_date ≥ first week` and `end_date 
 | A10 | change password | Wrong current / weak new → 400; current session kept, others revoked; new password works |
 | A11 | bootstrap admin | Generated password when env unset; no-op when users exist; uses `ADMIN_EMAIL`/`ADMIN_PASSWORD` |
 
+`server/test/devlake.test.js` runs `transform()` on fixture DevLake rows (`now = 2026-12-15`, 4 weeks), loads them with `loadDevLake()` and checks the API:
+
+| # | Test | Asserts |
+| --- | --- | --- |
+| D1 | date helpers | DevLake datetimes parsed as UTC; Monday week bucketing; window weeks |
+| D2 | teams / ownership | Projects → teams sorted, team config overrides, Jira key prefix, headcount, duplicate mapping warning, full repo/team × week grid |
+| D3 | git | Commits, opened/merged, lines, large/unreviewed PRs, comments, stage hours from `project_pr_metrics` |
+| D4 | DORA | Engineers, lead time, deployments, failed deployments, recovery hours, new capability, AI = 0 |
+| D5 | jira | Created/resolved, cycle/lead days from changelog, WIP/blocked at week end, incidents excluded |
+| D6 | sprints | Only finished sprints; committed/added/completed/carried-over points |
+| D7 | API | `/meta` `source = devlake` + `syncedAt`, 0 snapshots; all dashboards 200; `/dxi` → 404 |
+
+The MySQL queries in `source.js` are not covered by automated tests.
+
 New endpoints or metrics **must** add a corresponding test row here and in the test file.
 
 ## 11. Future work / open items
 
-- Replace `seed.js` with ingestion from GitHub, CI/CD, Jira, incident and survey tools writing to the same tables.
+- ~~Ingest GitHub, CI/CD, Jira and incident data~~ – done via DevLake sync (§8a). Still open: survey (DXI) and AI-tool usage ingestion, scheduled/incremental sync, live reload after sync, an integration test for `source.js` against MySQL.
 - Single sign-on (Microsoft Entra ID / OIDC) as an alternative to built-in passwords.
 - Shared store for rate limiting and an audit log of user-management actions if running multiple instances.
 - Schema migrations instead of drop-and-reseed.
@@ -365,3 +413,4 @@ Then add a row to the change log below and bump **Last updated**. Keep `README.m
 | 2026-12-16 | Initial spec covering baseline (Org, DORA, DXI, AI, Teams) and the Git + Jira metrics change: new tables `repositories`, `git_weekly`, `jira_weekly`, `jira_sprints`, `teams.jira_project`; endpoints `/api/git`, `/api/jira`; Git/Jira in `/api/teams/:id`; pages `/dashboard/git`, `/dashboard/jira`; "Data sources" nav; `days` format kind; `isSeeded()` auto-reseed on schema change; tests T7–T8. | All |
 | 2026-12-16 | Authentication & authorization: built-in email/password login with scrypt + hashed session cookie; roles admin / org_viewer / team_viewer with team scoping; login rate limiting; same-origin check; security headers; `/api/auth/*` and admin `/api/users/*`; `users` and `sessions` tables (kept across reseeds); bootstrap admin via `ADMIN_EMAIL`/`ADMIN_PASSWORD`; new env vars `NODE_ENV`, `TRUST_PROXY`; removed `cors`; pages Sign in, `/account`, `/admin/users`; tests A1–A11. | 1, 2, 3, 4.1–4.3, 5, 6, 9, 10, 11 |
 | 2026-12-16 | Authentication disabled by default: new `AUTH_ENABLED` env var (default off) and `createApp(db, { authEnabled })` option; public `GET /api/auth/config`; when off, requests run as a read-only guest with org-wide access, auth/user endpoints return 404, no bootstrap admin, client skips sign-in and hides Account/Users/Sign out. Auth code, tables and tests retained (A-tests run with auth on); new test T0. | 1, 2, 3, 4.2, 4.3, 5.1, 10 |
+| 2026-12-16 | Apache DevLake sync: `npm run sync:devlake` (`server/src/devlake/*`, `sync-devlake-cli.js`, `mysql2` dependency) rebuilds data tables from DevLake; local stack `devlake/docker-compose.yml` + `npm run devlake:up/down`; new `data_source` table (triggers reseed of existing DBs), `resetSchema()`; `/api/meta` `source`; TopBar shows a Sample data / DevLake badge; env vars `DEVLAKE_DB_URL`, `DEVLAKE_PROJECTS`, `DEVLAKE_TEAMS_FILE`, `SYNC_WEEKS`; tests D1–D7. | 1, 2, 3, 4.2, 5.2, 6, 8a, 10, 11 |

@@ -1,4 +1,4 @@
-import { SCHEMA, TABLES } from './db.js';
+import { resetSchema } from './db.js';
 
 // skill shapes a team's baseline performance; trend shapes how fast it improves over the year.
 const TEAMS = [
@@ -216,7 +216,12 @@ function seedGitAndJira(db, teams, records, rand) {
   }
 }
 
-function lastCompleteWeekStart(now) {
+export function insertDrivers(db) {
+  const insDriver = db.prepare('INSERT INTO drivers (key, name, category, description, p50, p75, p90, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+  DRIVERS.forEach((d, i) => insDriver.run(...d, i));
+}
+
+export function lastCompleteWeekStart(now) {
   const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
   const daysSinceMonday = (d.getUTCDay() + 6) % 7;
   return new Date(d.getTime() - (daysSinceMonday + 7) * DAY);
@@ -235,18 +240,15 @@ export function seed(db, { weeks = 52, now = new Date(), seedValue = 20261215 } 
   const noise = (amp) => 1 + (rand() * 2 - 1) * amp;
   const jitter = (amp) => (rand() * 2 - 1) * amp;
 
-  db.exec('PRAGMA foreign_keys = OFF;');
-  for (const t of TABLES) db.exec(`DROP TABLE IF EXISTS ${t};`);
-  db.exec('PRAGMA foreign_keys = ON;');
-  db.exec(SCHEMA);
+  resetSchema(db);
 
   db.exec('BEGIN');
   try {
+    db.prepare("INSERT INTO data_source (id, kind) VALUES (1, 'sample')").run();
     const insTeam = db.prepare('INSERT INTO teams (name, group_name, manager, headcount, jira_project) VALUES (?, ?, ?, ?, ?)');
     const teams = TEAMS.map((t) => ({ ...t, id: Number(insTeam.run(t.name, t.group, t.manager, t.headcount, t.jira).lastInsertRowid) }));
 
-    const insDriver = db.prepare('INSERT INTO drivers (key, name, category, description, p50, p75, p90, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
-    DRIVERS.forEach((d, i) => insDriver.run(...d, i));
+    insertDrivers(db);
 
     const last = lastCompleteWeekStart(now);
     const weekDates = Array.from({ length: weeks }, (_, i) => new Date(last.getTime() - (weeks - 1 - i) * 7 * DAY));

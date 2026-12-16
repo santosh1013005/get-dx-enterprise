@@ -37,6 +37,7 @@ test('meta lists teams, snapshots and 52 weeks', async () => {
   assert.equal(body.teams.length, 10);
   assert.equal(body.snapshots.length, 4);
   assert.equal(body.weeks.count, 52);
+  assert.equal(body.source.kind, 'sample');
 });
 
 test('overview returns Core 4 metrics with comparisons', async () => {

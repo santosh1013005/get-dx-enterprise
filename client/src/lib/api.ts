@@ -54,6 +54,7 @@ export interface Meta {
   snapshots: Snapshot[];
   drivers: Driver[];
   weeks: { first: string | null; last: string | null; count: number };
+  source: { kind: 'sample' | 'devlake'; syncedAt: string | null };
 }
 
 export interface DxiTrendPoint {

@@ -1,0 +1,76 @@
+# Apache DevLake v1.0.3 for local use with get-dx-enterprise.
+# Based on the official release compose file; ports are remapped so they do not clash with the DX app (:4000 / :5173).
+#   config-ui  http://localhost:4100   (configure connections, projects and collect data)
+#   grafana    http://localhost:3002   (DevLake's own dashboards, admin/admin)
+#   mysql      localhost:3306          (read by `npm run sync:devlake`)
+# Usage: copy env.example to .env, set ENCRYPTION_SECRET, then `npm run devlake:up` from the repo root.
+
+name: dx-devlake
+
+services:
+  mysql:
+    image: mysql:8.4
+    volumes:
+      - mysql-storage:/var/lib/mysql
+    restart: always
+    ports:
+      - "127.0.0.1:${MYSQL_HOST_PORT:-3306}:3306"
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-admin}
+      MYSQL_DATABASE: lake
+      MYSQL_USER: ${MYSQL_USER:-merico}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-merico}
+      TZ: UTC
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_bin --skip-log-bin
+
+  grafana:
+    image: devlake.docker.scarf.sh/apache/devlake-dashboard:${DEVLAKE_VERSION:-v1.0.3}
+    ports:
+      - "127.0.0.1:${GRAFANA_HOST_PORT:-3002}:3000"
+    volumes:
+      - grafana-storage:/var/lib/grafana
+    environment:
+      GF_SERVER_ROOT_URL: "http://localhost:${CONFIG_UI_HOST_PORT:-4100}/grafana"
+      GF_USERS_DEFAULT_THEME: "light"
+      MYSQL_URL: mysql:3306
+      MYSQL_DATABASE: lake
+      MYSQL_USER: ${MYSQL_USER:-merico}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-merico}
+      TZ: UTC
+    restart: always
+    depends_on:
+      - mysql
+
+  devlake:
+    image: devlake.docker.scarf.sh/apache/devlake:${DEVLAKE_VERSION:-v1.0.3}
+    ports:
+      - "127.0.0.1:${DEVLAKE_HOST_PORT:-8080}:8080"
+    restart: always
+    volumes:
+      - devlake-log:/app/logs
+    env_file:
+      - ./.env
+    environment:
+      DB_URL: mysql://${MYSQL_USER:-merico}:${MYSQL_PASSWORD:-merico}@mysql:3306/lake?charset=utf8mb4&parseTime=True&loc=UTC
+      LOGGING_DIR: /app/logs
+      TZ: UTC
+    depends_on:
+      - mysql
+
+  config-ui:
+    image: devlake.docker.scarf.sh/apache/devlake-config-ui:${DEVLAKE_VERSION:-v1.0.3}
+    ports:
+      - "127.0.0.1:${CONFIG_UI_HOST_PORT:-4100}:4000"
+    env_file:
+      - ./.env
+    environment:
+      DEVLAKE_ENDPOINT: devlake:8080
+      GRAFANA_ENDPOINT: grafana:3000
+      TZ: UTC
+    depends_on:
+      - devlake
+
+volumes:
+  mysql-storage:
+  grafana-storage:
+  devlake-log:

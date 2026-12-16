@@ -6,6 +6,9 @@
   "scripts": {
     "install:all": "npm install && npm --prefix server install && npm --prefix client install",
     "seed": "npm --prefix server run seed",
+    "sync:devlake": "npm --prefix server run sync:devlake",
+    "devlake:up": "docker compose -f devlake/docker-compose.yml up -d",
+    "devlake:down": "docker compose -f devlake/docker-compose.yml down",
     "dev": "concurrently -k -n api,web -c blue,magenta \"npm --prefix server run dev\" \"npm --prefix client run dev\"",
     "build": "npm --prefix client run build",
     "start": "npm --prefix server start",

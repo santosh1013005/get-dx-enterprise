@@ -28,7 +28,7 @@ With auth enabled, the first start creates an admin account if there are no user
 
 Production mode: `npm run build` then `npm start` with `NODE_ENV=production` behind HTTPS (the session cookie is then `Secure`). Express serves `client/dist` on port 4000. Set `TRUST_PROXY` (e.g. `1`) when running behind a load balancer.
 
-Tests: `npm test` runs the API integration tests against an in-memory database.
+Tests: `npm test` runs the API integration tests against an in-memory database, plus DevLake mapping tests.
 
 ## Features
 
@@ -63,8 +63,29 @@ When `AUTH_ENABLED=true`, all endpoints except `/api/health`, `/api/auth/config`
 
 ## Data model
 
-`teams` (with Jira project key), `weekly_metrics` (PRs, deployments, failures, lead/recovery time, time allocation, AI users), `ai_usage` (per tool), `repositories`, `git_weekly` (per repo: commits, PRs, lines changed, review stats, cycle-stage hours), `jira_weekly` (issue flow by type, story points, cycle/lead time, WIP, blocked), `jira_sprints` (committed/added/completed/carried-over points), `drivers` (with industry benchmarks), `snapshots`, `snapshot_scores`, `comments`, plus `users` and `sessions` for auth (never dropped by re-seeding). See `server/src/db.js` and [SPEC.md](SPEC.md).
+`teams` (with Jira project key), `weekly_metrics` (PRs, deployments, failures, lead/recovery time, time allocation, AI users), `ai_usage` (per tool), `repositories`, `git_weekly` (per repo: commits, PRs, lines changed, review stats, cycle-stage hours), `jira_weekly` (issue flow by type, story points, cycle/lead time, WIP, blocked), `jira_sprints` (committed/added/completed/carried-over points), `drivers` (with industry benchmarks), `snapshots`, `snapshot_scores`, `comments`, `data_source`, plus `users` and `sessions` for auth (never dropped by re-seeding). See `server/src/db.js` and [SPEC.md](SPEC.md).
 
-Git and Jira data are generated sample data that line up with the weekly PR and lead-time figures; the server reseeds automatically if any table is missing.
+Git and Jira sample data line up with the weekly PR and lead-time figures; the server reseeds automatically if any table is missing. `data_source` records whether the data is sample data or synced from DevLake.
 
-To connect real data, replace `server/src/seed.js` with ingestion from GitHub, CI/CD, incident and survey tools that writes to the same tables.
+## Real data with Apache DevLake
+
+[Apache DevLake](https://devlake.apache.org) collects GitHub/GitLab/Azure DevOps, CI/CD and Jira data. `npm run sync:devlake` reads DevLake's MySQL domain tables and rebuilds this app's tables, so every dashboard works unchanged. See [SPEC.md §8a](SPEC.md) for the field mapping.
+
+1. Start DevLake locally (needs Docker):
+
+   ```powershell
+   Copy-Item devlake\env.example devlake\.env   # then set ENCRYPTION_SECRET in devlake\.env
+   npm run devlake:up
+   ```
+
+2. Open config-ui at http://localhost:4100. Add your GitHub and Jira connections (and a CI/CD source or webhook for deployments). Create one **project per team**, add repos and boards to it, enable DORA, and run **Collect Data**.
+3. Optionally copy `server/devlake-teams.example.json` to `server/devlake-teams.json` to set team names, groups, managers and headcount per project.
+4. Sync and restart the app:
+
+   ```powershell
+   $env:DEVLAKE_DB_URL='mysql://merico:merico@localhost:3306/lake'
+   npm run sync:devlake          # optional: $env:DEVLAKE_PROJECTS='Checkout,Payments'; $env:SYNC_WEEKS='26'
+   npm run dev
+   ```
+
+The top bar then shows a **DevLake** badge. DevLake has no survey or AI-tool data, so the DXI and AI dashboards are empty after a sync. Re-run the sync to refresh the data, or run `npm run seed` to go back to sample data. DevLake's own Grafana dashboards are at http://localhost:3002. Stop the stack with `npm run devlake:down`.

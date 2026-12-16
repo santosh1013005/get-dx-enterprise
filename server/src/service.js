@@ -179,6 +179,8 @@ export function createService(db) {
     p75: mean(coreDrivers.map((d) => d.p75)),
     p90: mean(coreDrivers.map((d) => d.p90)),
   };
+  const sourceRow = db.prepare('SELECT kind, synced_at AS syncedAt FROM data_source WHERE id = 1').get();
+  const source = { kind: sourceRow?.kind ?? 'sample', syncedAt: sourceRow?.syncedAt ?? null };
 
   const scoreStmt = db.prepare(`SELECT ss.team_id AS teamId, ss.driver_key AS driverKey, ss.score, t.headcount
     FROM snapshot_scores ss JOIN teams t ON t.id = ss.team_id WHERE ss.snapshot_id = ?`);
@@ -270,6 +272,7 @@ export function createService(db) {
       snapshots,
       drivers,
       weeks: { first: allWeeks[0] ?? null, last: allWeeks.at(-1) ?? null, count: allWeeks.length },
+      source,
     };
   }
 

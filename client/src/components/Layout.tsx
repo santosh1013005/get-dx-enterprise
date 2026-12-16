@@ -146,6 +146,16 @@ function TopBar() {
         <span className="font-medium text-slate-800">{title}</span>
       </div>
       <div className="flex items-center gap-3">
+        {meta?.source && (
+          <span
+            title={meta.source.syncedAt ? `Last synced ${new Date(meta.source.syncedAt).toLocaleString()}` : 'Generated sample data'}
+            className={`hidden rounded-full px-2 py-0.5 text-[11px] font-medium lg:inline ${
+              meta.source.kind === 'devlake' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'
+            }`}
+          >
+            {meta.source.kind === 'devlake' ? 'DevLake' : 'Sample data'}
+          </span>
+        )}
         {meta?.weeks.last && (
           <span className="hidden text-xs text-slate-400 lg:inline">Data through {weekEndLabel(meta.weeks.last)}</span>
         )}

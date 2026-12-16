@@ -10,6 +10,7 @@ When a change touches any of the following, update `SPEC.md` in the same change:
 - Metric formulas (`server/src/service.js`) or definitions (`client/src/lib/metrics.ts`) → §7
 - Routes or navigation (`client/src/App.tsx`, `client/src/components/Layout.tsx`) → §4.2
 - Seed data shape (`server/src/seed.js`) → §8 and §10
+- DevLake sync mapping (`server/src/devlake/*`) → §8a and §10
 - Scripts, env vars or Node version (`package.json`, `server/package.json`) → §3
 - Tests (`server/test/`) → §10
 

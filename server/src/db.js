@@ -136,9 +136,17 @@ CREATE TABLE comments (
   body TEXT NOT NULL
 );
 CREATE INDEX idx_comments_snapshot ON comments(snapshot_id, driver_key);
+
+CREATE TABLE data_source (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  kind TEXT NOT NULL CHECK (kind IN ('sample', 'devlake')),
+  synced_at TEXT,
+  details TEXT
+);
 `;
 
 export const TABLES = [
+  'data_source',
   'comments',
   'snapshot_scores',
   'snapshots',
@@ -178,6 +186,14 @@ CREATE TABLE IF NOT EXISTS sessions (
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
 `;
+
+/** Drops and recreates every data table (auth tables are untouched). */
+export function resetSchema(db) {
+  db.exec('PRAGMA foreign_keys = OFF;');
+  for (const t of TABLES) db.exec(`DROP TABLE IF EXISTS ${t};`);
+  db.exec('PRAGMA foreign_keys = ON;');
+  db.exec(SCHEMA);
+}
 
 export function ensureAuthSchema(db) {
   db.exec(AUTH_SCHEMA);

@@ -1,0 +1,9 @@
+{
+  "DevLake project name": {
+    "name": "Display name in the DX dashboards (optional, defaults to the project name)",
+    "group": "Commerce",
+    "manager": "Jane Doe",
+    "headcount": 12,
+    "jiraProject": "CHK"
+  }
+}
