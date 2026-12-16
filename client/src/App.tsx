@@ -15,6 +15,7 @@ import NotFound from './pages/NotFound';
 import LoginPage from './pages/LoginPage';
 import AccountPage from './pages/AccountPage';
 import UsersPage from './pages/UsersPage';
+import ReportsPage from './pages/ReportsPage';
 
 function AuthenticatedApp() {
   const { user, enabled, loading } = useAuth();
@@ -36,6 +37,7 @@ function AuthenticatedApp() {
           <Route path="dashboard/jira" element={<JiraDashboard />} />
           <Route path="teams" element={<TeamsPage />} />
           <Route path="teams/:id" element={<TeamDetail />} />
+          <Route path="reports" element={<ReportsPage />} />
           {enabled && <Route path="account" element={<AccountPage />} />}
           {enabled && user.role === 'admin' && <Route path="admin/users" element={<UsersPage />} />}
           <Route path="*" element={<NotFound />} />

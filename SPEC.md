@@ -7,7 +7,7 @@
 | Product      | DX Enterprise – Developer Productivity Platform |
 | Version      | 1.0.0 (`package.json`)                   |
 | Status       | Draft – sample data only                 |
-| Last updated | 2026-12-16 (Apache DevLake sync job) |
+| Last updated | 2026-12-16 (Downloadable PDF metric reports) |
 
 ---
 
@@ -22,7 +22,7 @@ DX Enterprise is a full-stack engineering intelligence app modelled on the [DX](
 - **Git metrics** – PR cycle time stages, PR size, review health, code activity
 - **Jira metrics** – issue flow, cycle/lead time, velocity, sprint predictability
 
-**In scope:** read-only dashboards over a local SQLite database populated either with deterministic sample data (§8) or by a sync job from [Apache DevLake](https://devlake.apache.org) (§8a), which collects GitHub/GitLab, CI/CD and Jira data. Built-in email/password authentication, role-based authorization and admin user management (§4.3) are implemented but **disabled by default**; set `AUTH_ENABLED=true` to turn them on.
+**In scope:** read-only dashboards over a local SQLite database populated either with deterministic sample data (§8) or by a sync job from [Apache DevLake](https://devlake.apache.org) (§8a), which collects GitHub/GitLab, CI/CD and Jira data. Downloadable PDF reports (full, per section or per metric) are generated in the browser (§4.4). Built-in email/password authentication, role-based authorization and admin user management (§4.3) are implemented but **disabled by default**; set `AUTH_ENABLED=true` to turn them on.
 
 **Out of scope (current):** single sign-on (OIDC/SAML), ingestion of survey (DXI) and AI-tool usage data, scheduled/incremental sync (the DevLake sync is a manual full rebuild), write APIs for metric data, multi-tenancy.
 
@@ -42,7 +42,7 @@ Express 5 API (:4000)  ──► service.js (aggregation + metric formulas)
 
 | Layer    | Tech                                                                | Location          |
 | -------- | ------------------------------------------------------------------- | ----------------- |
-| Frontend | React 19, TypeScript, Vite, Tailwind CSS v4, Recharts, React Router | `client/`         |
+| Frontend | React 19, TypeScript, Vite, Tailwind CSS v4, Recharts, React Router, jsPDF | `client/`         |
 | Backend  | Node.js ≥ 22.13, Express 5                                          | `server/src/`     |
 | Database | SQLite via built-in `node:sqlite` (WAL mode, FKs on)                | `server/data/dx.db` |
 | Tests    | `node:test` integration tests against in-memory DB                  | `server/test/`    |
@@ -67,6 +67,9 @@ Key modules:
 | `client/src/lib/metrics.ts` | Metric display definitions (label, unit, polarity, help), Core 4 layout, heat/benchmark colouring |
 | `client/src/lib/filters.ts` | URL-synced `weeks` / `team` filters                                    |
 | `client/src/lib/format.ts`  | Value formatters by `Kind`                                             |
+| `client/src/lib/report.ts`  | Report data model, `SECTIONS` registry and `buildReport({ sections, metricKey?, weeks, team, meta })` – fetches the existing API endpoints and normalises each metric (value, previous, tier, series, per-team values, benchmarks) |
+| `client/src/lib/reportPdf.ts` | `createReportPdf(report)` – draws the PDF with jsPDF (lazy-loaded): cover summary, KPI boxes, trend and team charts; `reportFileName()` |
+| `client/src/pages/ReportsPage.tsx` | `/reports` UI – full, section and per-metric downloads |
 
 ## 3. Configuration and commands
 
@@ -116,16 +119,29 @@ Key modules:
 | `/dashboard/jira`  | Jira metrics        | Issues resolved; cycle/lead time; velocity; say/do; scope creep; carry-over; WIP; blocked; bug ratio; created-vs-resolved flow; work mix; sprint predictability; per-project team table |
 | `/teams`           | Teams               | Team cards |
 | `/teams/:id`       | Team detail         | Core 4, DXI, Git and Jira highlights, strengths and opportunities |
+| `/reports`         | Reports             | Download PDF reports for the current team and time range (§4.4) |
 | `/account`         | Account             | Profile (name, email, role, team) and change password |
 | `/admin/users`     | Users (admin only)  | Add user; change role/team; enable/disable; reset password; delete. Own account cannot change role, be disabled or be deleted. Route is not registered for non-admins (falls through to 404) |
 | `*`                | Not found           | 404 page |
 
 When auth is enabled and there is no valid session, every route renders the **Sign in** page in place (the URL is kept, so the user lands on the requested page after signing in). When auth is disabled there is no sign-in page; `/account` and `/admin/users` are not registered, and the sidebar footer shows "Guest" / "Sign-in disabled" without Account/Sign out controls.
 
-Navigation sections: **Dashboards** (Org, DORA, DXI, AI), **Data sources** (Git, Jira), **Organization** (Teams), **Administration** (Users – admin only). The sidebar footer shows the signed-in user and role, an Account link and a Sign out button.
+Navigation sections: **Dashboards** (Org, DORA, DXI, AI), **Data sources** (Git, Jira), **Organization** (Teams), **Reports** (Reports), **Administration** (Users – admin only). The sidebar footer shows the signed-in user and role, an Account link and a Sign out button.
 
-The top bar shows a data-source badge from `/api/meta` `source` (**Sample data** or **DevLake**, with the last sync time as a tooltip) next to "Data through".
+The top bar shows a data-source badge from `/api/meta` `source` (**Sample data** or **DevLake**, with the last sync time as a tooltip) next to "Data through". The team selector is shown on dashboards and on `/reports`.
 
+### 4.4 Reports
+
+- **FR-R1** `/reports` offers three downloads, all as PDF and all using the current `weeks` and `team` filters:
+  - **Full report** – any combination of sections (Core 4, DORA, DXI, AI, Git, Jira), selected with checkboxes; disabled when none are selected.
+  - **Section report** – one section.
+  - **Metric report** – a single metric.
+- **FR-R2** The report is built client-side from the existing data endpoints (`/overview`, `/teams`, `/dora`, `/dxi`, `/ai`, `/git`, `/jira`); no new API. `/teams` has no team filter, so team rows are filtered in the client.
+- **FR-R3** Page 1 is a cover with scope, time range (DXI: latest snapshot vs previous), data source, generation time and a summary table per section: metric, current, previous, change, tier/level.
+- **FR-R4** Each metric block shows a description and KPI boxes (current, previous, change coloured by polarity, tier/benchmark or target direction). It also shows a trend chart when the series has ≥ 2 values (weekly, per sprint, or per DXI snapshot). When the report covers more than one team, a team bar chart is added: sorted best first, with Overall line, DORA tier colours and DXI P50/P75/P90 lines.
+- **FR-R5** A section without data shows a note instead of failing (e.g. DXI after a DevLake sync → `/dxi` 404).
+- **FR-R6** Pages after the first carry a running header; every page has a footer with data source and "Page x of n". File name: `dx-<full|section|metric>-<team-slug|all-teams>-<weeks>w-<YYYY-MM-DD>.pdf`.
+- **FR-R7** Only Latin-1 text is written (standard PDF fonts); other characters are replaced, and missing values print as `n/a`.
 ### 4.3 Authentication and authorization
 
 - **FR-4a** Authentication is controlled by `AUTH_ENABLED` (default **off**). `GET /api/auth/config` (always public) returns `{ enabled }` and the client uses it to decide whether to show the sign-in page.
@@ -334,6 +350,7 @@ Every team × week and repo × week gets a row so series have no gaps. Missing o
 - **NFR-6** Security headers on all responses: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: same-origin`; `X-Powered-By` disabled.
 - **NFR-7** Passwords use async scrypt with constant-time comparison; session tokens are 256-bit random values stored only as hashes. Rate-limit state is in memory (per process).
 - **NFR-8** Production deployments must use HTTPS with `NODE_ENV=production` so the session cookie is `Secure`.
+- **NFR-9** PDF reports are generated entirely in the browser with vector drawing (no screenshots, no server rendering); `jspdf` is loaded on demand in a separate chunk.
 
 ## 10. Testing
 
@@ -381,6 +398,8 @@ Every team × week and repo × week gets a row so series have no gaps. Missing o
 
 The MySQL queries in `source.js` are not covered by automated tests.
 
+PDF reports (§4.4) have no automated tests; they were smoke-tested by generating the full, team-scoped, section and single-metric PDFs against a seeded server and checking the rendered pages.
+
 New endpoints or metrics **must** add a corresponding test row here and in the test file.
 
 ## 11. Future work / open items
@@ -389,7 +408,8 @@ New endpoints or metrics **must** add a corresponding test row here and in the t
 - Single sign-on (Microsoft Entra ID / OIDC) as an alternative to built-in passwords.
 - Shared store for rate limiting and an audit log of user-management actions if running multiple instances.
 - Schema migrations instead of drop-and-reseed.
-- Client-side unit tests for `metrics.ts` / `format.ts` and the auth UI.
+- Client-side unit tests for `metrics.ts` / `format.ts`, the auth UI and the report builder (`report.ts`).
+- Scheduled/emailed reports and CSV/Excel export.
 
 ## 12. Maintaining this spec
 
@@ -414,3 +434,4 @@ Then add a row to the change log below and bump **Last updated**. Keep `README.m
 | 2026-12-16 | Authentication & authorization: built-in email/password login with scrypt + hashed session cookie; roles admin / org_viewer / team_viewer with team scoping; login rate limiting; same-origin check; security headers; `/api/auth/*` and admin `/api/users/*`; `users` and `sessions` tables (kept across reseeds); bootstrap admin via `ADMIN_EMAIL`/`ADMIN_PASSWORD`; new env vars `NODE_ENV`, `TRUST_PROXY`; removed `cors`; pages Sign in, `/account`, `/admin/users`; tests A1–A11. | 1, 2, 3, 4.1–4.3, 5, 6, 9, 10, 11 |
 | 2026-12-16 | Authentication disabled by default: new `AUTH_ENABLED` env var (default off) and `createApp(db, { authEnabled })` option; public `GET /api/auth/config`; when off, requests run as a read-only guest with org-wide access, auth/user endpoints return 404, no bootstrap admin, client skips sign-in and hides Account/Users/Sign out. Auth code, tables and tests retained (A-tests run with auth on); new test T0. | 1, 2, 3, 4.2, 4.3, 5.1, 10 |
 | 2026-12-16 | Apache DevLake sync: `npm run sync:devlake` (`server/src/devlake/*`, `sync-devlake-cli.js`, `mysql2` dependency) rebuilds data tables from DevLake; local stack `devlake/docker-compose.yml` + `npm run devlake:up/down`; new `data_source` table (triggers reseed of existing DBs), `resetSchema()`; `/api/meta` `source`; TopBar shows a Sample data / DevLake badge; env vars `DEVLAKE_DB_URL`, `DEVLAKE_PROJECTS`, `DEVLAKE_TEAMS_FILE`, `SYNC_WEEKS`; tests D1–D7. | 1, 2, 3, 4.2, 5.2, 6, 8a, 10, 11 |
+| 2026-12-16 | Downloadable PDF reports: new `/reports` page (nav section Reports, team selector in top bar) with full/section/per-metric downloads using current filters; client-side generation with lazily loaded `jspdf` (`report.ts`, `reportPdf.ts`); cover summary, KPI boxes, trend and team charts; no API changes. | 1, 2, 4.2, 4.4, 9, 10, 11 |

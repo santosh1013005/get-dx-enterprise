@@ -8,7 +8,7 @@ The full specification (API contracts, data model, metric formulas, tests) is in
 
 | Layer    | Tech                                                                 |
 | -------- | -------------------------------------------------------------------- |
-| Frontend | React 19, TypeScript, Vite, Tailwind CSS v4, Recharts, React Router  |
+| Frontend | React 19, TypeScript, Vite, Tailwind CSS v4, Recharts, React Router, jsPDF  |
 | Backend  | Node.js (≥ 22.13), Express 5                                         |
 | Database | SQLite via Node’s built-in `node:sqlite` (no native build needed)     |
 
@@ -39,6 +39,7 @@ Tests: `npm test` runs the API integration tests against an in-memory database, 
 - **Git metrics** (`/dashboard/git`): PR cycle time split into coding, pickup, review and deploy stages; PR size; throughput; commits per engineer; review depth; PRs merged without review; large PRs; weekly code activity; plus team and repository tables.
 - **Jira metrics** (`/dashboard/jira`): issues resolved, issue cycle and lead time, velocity, sprint say/do ratio, scope creep, carry-over, WIP, blocked work and bug ratio; created-vs-resolved flow, work mix and sprint predictability charts; plus a per-project team table.
 - **Teams** (`/teams`, `/teams/:id`): team cards and per-team drill-downs (Core 4, Git and Jira highlights, strengths and opportunities).
+- **Reports** (`/reports`): downloadable PDF reports for the selected team and time range. Download a full report (choose sections), a single section, or a single metric. Each metric shows current vs previous, change, tier or benchmark, a trend chart and a team comparison chart. PDFs are generated in the browser with jsPDF.
 - Global filters for team and time range (4/12/26 weeks), kept in the URL so views can be shared.
 - **Authentication & roles** (off by default; `AUTH_ENABLED=true`): email/password sign-in with HttpOnly session cookies. `admin` sees everything and manages users (`/admin/users`), `org_viewer` sees all teams, and `team_viewer` sees only their own team. Users can change their password at `/account`.
 

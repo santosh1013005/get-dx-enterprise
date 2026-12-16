@@ -1,7 +1,7 @@
 import clsx from 'clsx';
 import { useEffect } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
-import { Bot, Gauge, GitPullRequest, LayoutDashboard, LogOut, Rocket, Search, Settings, ShieldCheck, SquareKanban, Users } from 'lucide-react';
+import { Bot, FileDown, Gauge, GitPullRequest, LayoutDashboard, LogOut, Rocket, Search, Settings, ShieldCheck, SquareKanban, Users } from 'lucide-react';
 import { ROLE_LABELS, useAuth } from '../lib/auth';
 import { useMeta } from '../lib/meta';
 import { useFilters, WEEK_OPTIONS } from '../lib/filters';
@@ -29,6 +29,10 @@ const NAV = [
     section: 'Organization',
     items: [{ to: '/teams', label: 'Teams', icon: Users }],
   },
+  {
+    section: 'Reports',
+    items: [{ to: '/reports', label: 'Reports', icon: FileDown }],
+  },
 ];
 
 const ADMIN_NAV = { section: 'Administration', items: [{ to: '/admin/users', label: 'Users', icon: ShieldCheck }] };
@@ -41,6 +45,7 @@ const TITLES: Record<string, string> = {
   '/dashboard/git': 'Git metrics',
   '/dashboard/jira': 'Jira metrics',
   '/teams': 'Teams',
+  '/reports': 'Reports',
   '/account': 'Account',
   '/admin/users': 'Users',
 };
@@ -129,9 +134,11 @@ function TopBar() {
   const { user } = useAuth();
   const { weeks, team, setWeeks, setTeam } = useFilters();
   const isDashboard = pathname.startsWith('/dashboard');
+  const isReports = pathname === '/reports';
+  const hasTeamFilter = isDashboard || isReports;
   const showWeeks = pathname !== '/dashboard/dxi' && pathname !== '/account' && !pathname.startsWith('/admin');
   const title = TITLES[pathname] ?? (pathname.startsWith('/teams/') ? 'Team' : '');
-  const section = isDashboard ? 'Dashboards' : pathname.startsWith('/admin') ? 'Administration' : pathname === '/account' ? 'Settings' : 'Organization';
+  const section = isDashboard ? 'Dashboards' : isReports ? 'Reports' : pathname.startsWith('/admin') ? 'Administration' : pathname === '/account' ? 'Settings' : 'Organization';
   const pinnedTeam = user?.role === 'team_viewer' ? meta?.teams[0] : undefined;
 
   useEffect(() => {
@@ -159,10 +166,10 @@ function TopBar() {
         {meta?.weeks.last && (
           <span className="hidden text-xs text-slate-400 lg:inline">Data through {weekEndLabel(meta.weeks.last)}</span>
         )}
-        {isDashboard && pinnedTeam && (
+        {hasTeamFilter && pinnedTeam && (
           <span className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700">{pinnedTeam.name}</span>
         )}
-        {isDashboard && meta && !pinnedTeam && (
+        {hasTeamFilter && meta && !pinnedTeam && (
           <select
             aria-label="Team"
             value={team ?? ''}
