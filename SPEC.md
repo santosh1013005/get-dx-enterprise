@@ -7,7 +7,7 @@
 | Product      | DX Enterprise – Developer Productivity Platform |
 | Version      | 1.0.0 (`package.json`)                   |
 | Status       | Draft – sample data only                 |
-| Last updated | 2026-12-16 (Downloadable PDF metric reports) |
+| Last updated | 2026-12-18 (CSV report downloads) |
 
 ---
 
@@ -69,6 +69,7 @@ Key modules:
 | `client/src/lib/format.ts`  | Value formatters by `Kind`                                             |
 | `client/src/lib/report.ts`  | Report data model, `SECTIONS` registry and `buildReport({ sections, metricKey?, weeks, team, meta })` – fetches the existing API endpoints and normalises each metric (value, previous, tier, series, per-team values, benchmarks) |
 | `client/src/lib/reportPdf.ts` | `createReportPdf(report)` – draws the PDF with jsPDF (lazy-loaded): cover summary, KPI boxes, trend and team charts; `reportFileName()` |
+| `client/src/lib/reportCsv.ts` | `createReportCsv(report)` / `downloadCsv()` – flat CSV export of the same report data (§4.4 FR-R8) |
 | `client/src/pages/ReportsPage.tsx` | `/reports` UI – full, section and per-metric downloads |
 
 ## 3. Configuration and commands
@@ -119,7 +120,7 @@ Key modules:
 | `/dashboard/jira`  | Jira metrics        | Issues resolved; cycle/lead time; velocity; say/do; scope creep; carry-over; WIP; blocked; bug ratio; created-vs-resolved flow; work mix; sprint predictability; per-project team table |
 | `/teams`           | Teams               | Team cards |
 | `/teams/:id`       | Team detail         | Core 4, DXI, Git and Jira highlights, strengths and opportunities |
-| `/reports`         | Reports             | Download PDF reports for the current team and time range (§4.4) |
+| `/reports`         | Reports             | Download PDF or CSV reports for the current team and time range (§4.4) |
 | `/account`         | Account             | Profile (name, email, role, team) and change password |
 | `/admin/users`     | Users (admin only)  | Add user; change role/team; enable/disable; reset password; delete. Own account cannot change role, be disabled or be deleted. Route is not registered for non-admins (falls through to 404) |
 | `*`                | Not found           | 404 page |
@@ -132,7 +133,7 @@ The top bar shows a data-source badge from `/api/meta` `source` (**Sample data**
 
 ### 4.4 Reports
 
-- **FR-R1** `/reports` offers three downloads, all as PDF and all using the current `weeks` and `team` filters:
+- **FR-R1** `/reports` offers three downloads, each as PDF or CSV and all using the current `weeks` and `team` filters:
   - **Full report** – any combination of sections (Core 4, DORA, DXI, AI, Git, Jira), selected with checkboxes; disabled when none are selected.
   - **Section report** – one section.
   - **Metric report** – a single metric.
@@ -142,6 +143,7 @@ The top bar shows a data-source badge from `/api/meta` `source` (**Sample data**
 - **FR-R5** A section without data shows a note instead of failing (e.g. DXI after a DevLake sync → `/dxi` 404).
 - **FR-R6** Pages after the first carry a running header; every page has a footer with data source and "Page x of n". File name: `dx-<full|section|metric>-<team-slug|all-teams>-<weeks>w-<YYYY-MM-DD>.pdf`.
 - **FR-R7** Only Latin-1 text is written (standard PDF fonts); other characters are replaced, and missing values print as `n/a`.
+- **FR-R8** CSV downloads (`reportCsv.ts`) contain the same data as the PDF in one flat UTF-8 table (with BOM for Excel), one row per item. Columns: Scope, Time range, Section, Period, Metric, Row type (`Summary`, trend series title, `Team`, `Benchmark`, `Note`), Label, Value, Previous, Change (numeric current − previous), Status (tier/benchmark level and Improved/Declined/No change), Unit. Values are raw numbers (≤ 4 decimals) and missing values are empty; text cells starting with `= + - @` are prefixed with `'` to prevent formula injection. File name as FR-R6 with `.csv`.
 ### 4.3 Authentication and authorization
 
 - **FR-4a** Authentication is controlled by `AUTH_ENABLED` (default **off**). `GET /api/auth/config` (always public) returns `{ enabled }` and the client uses it to decide whether to show the sign-in page.
@@ -409,7 +411,7 @@ New endpoints or metrics **must** add a corresponding test row here and in the t
 - Shared store for rate limiting and an audit log of user-management actions if running multiple instances.
 - Schema migrations instead of drop-and-reseed.
 - Client-side unit tests for `metrics.ts` / `format.ts`, the auth UI and the report builder (`report.ts`).
-- Scheduled/emailed reports and CSV/Excel export.
+- Scheduled/emailed reports and Excel export.
 
 ## 12. Maintaining this spec
 
@@ -435,3 +437,4 @@ Then add a row to the change log below and bump **Last updated**. Keep `README.m
 | 2026-12-16 | Authentication disabled by default: new `AUTH_ENABLED` env var (default off) and `createApp(db, { authEnabled })` option; public `GET /api/auth/config`; when off, requests run as a read-only guest with org-wide access, auth/user endpoints return 404, no bootstrap admin, client skips sign-in and hides Account/Users/Sign out. Auth code, tables and tests retained (A-tests run with auth on); new test T0. | 1, 2, 3, 4.2, 4.3, 5.1, 10 |
 | 2026-12-16 | Apache DevLake sync: `npm run sync:devlake` (`server/src/devlake/*`, `sync-devlake-cli.js`, `mysql2` dependency) rebuilds data tables from DevLake; local stack `devlake/docker-compose.yml` + `npm run devlake:up/down`; new `data_source` table (triggers reseed of existing DBs), `resetSchema()`; `/api/meta` `source`; TopBar shows a Sample data / DevLake badge; env vars `DEVLAKE_DB_URL`, `DEVLAKE_PROJECTS`, `DEVLAKE_TEAMS_FILE`, `SYNC_WEEKS`; tests D1–D7. | 1, 2, 3, 4.2, 5.2, 6, 8a, 10, 11 |
 | 2026-12-16 | Downloadable PDF reports: new `/reports` page (nav section Reports, team selector in top bar) with full/section/per-metric downloads using current filters; client-side generation with lazily loaded `jspdf` (`report.ts`, `reportPdf.ts`); cover summary, KPI boxes, trend and team charts; no API changes. | 1, 2, 4.2, 4.4, 9, 10, 11 |
+| 2026-12-18 | CSV report downloads: every PDF download on `/reports` (full, section, metric) has a CSV alternative generated client-side by `reportCsv.ts`; `reportFileName()` takes an extension; no API changes. | 2, 4.2, 4.4 |

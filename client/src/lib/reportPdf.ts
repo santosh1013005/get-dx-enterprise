@@ -402,7 +402,7 @@ export async function createReportPdf(r: Report) {
   return doc;
 }
 
-export const reportFileName = (r: Report, slug: string) => {
+export const reportFileName = (r: Report, slug: string, ext: 'pdf' | 'csv' = 'pdf') => {
   const part = (s: string) => clean(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-  return `dx-${part(slug)}-${part(r.scope)}-${r.rangeSlug}-${r.generatedAt.toISOString().slice(0, 10)}.pdf`;
+  return `dx-${part(slug)}-${part(r.scope)}-${r.rangeSlug}-${r.generatedAt.toISOString().slice(0, 10)}.${ext}`;
 };
