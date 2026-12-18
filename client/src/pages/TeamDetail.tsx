@@ -2,7 +2,7 @@ import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, Users } from 'lucide-react';
 import { useApi, type DriverScore, type TeamDetailResponse } from '../lib/api';
 import { useFilters } from '../lib/filters';
-import { fmt, periodLabel } from '../lib/format';
+import { fmt } from '../lib/format';
 import { Core4Grid } from '../components/Core4Grid';
 import { DxiTrendChart, ThroughputChart } from '../components/Charts';
 import { BenchmarkBar } from '../components/BenchmarkBar';
@@ -31,8 +31,8 @@ function DriverList({ drivers }: { drivers: DriverScore[] }) {
 
 export default function TeamDetail() {
   const { id } = useParams();
-  const { weeks } = useFilters();
-  const { data, error } = useApi<TeamDetailResponse>(`/teams/${id}?weeks=${weeks}`);
+  const { query, describePeriod } = useFilters();
+  const { data, error } = useApi<TeamDetailResponse>(`/teams/${id}${query({ team: null })}`);
   if (error) return <ErrorState message={error} />;
   if (!data) return <Loading />;
 
@@ -41,7 +41,7 @@ export default function TeamDetail() {
 
   return (
     <div className="space-y-6">
-      <Link to={`/teams?weeks=${weeks}`} className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-slate-800">
+      <Link to={`/teams${query({ team: null })}`} className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-slate-800">
         <ArrowLeft className="h-3 w-3" /> All teams
       </Link>
       <PageHeader
@@ -57,13 +57,13 @@ export default function TeamDetail() {
             </span>
             <span>·</span>
             <span>
-              Last {overview.period.weeks} weeks ({periodLabel(overview.period)})
+              {describePeriod(overview.period)}
             </span>
           </span>
         }
         actions={
           <Link
-            to={`/dashboard/org?weeks=${weeks}&team=${team.id}`}
+            to={`/dashboard/org${query({ team: team.id })}`}
             className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 shadow-sm hover:bg-slate-50"
           >
             View in dashboards
@@ -76,7 +76,7 @@ export default function TeamDetail() {
       <section>
         <div className="mb-2 flex items-baseline justify-between">
           <h2 className="text-sm font-semibold text-slate-900">Git</h2>
-          <Link to={`/dashboard/git?weeks=${weeks}&team=${team.id}`} className="text-xs font-medium text-indigo-600 hover:text-indigo-800">
+          <Link to={`/dashboard/git${query({ team: team.id })}`} className="text-xs font-medium text-indigo-600 hover:text-indigo-800">
             Git metrics →
           </Link>
         </div>
@@ -88,7 +88,7 @@ export default function TeamDetail() {
           <h2 className="text-sm font-semibold text-slate-900">
             Jira {team.jiraProject && <span className="ml-1 rounded bg-slate-100 px-1 font-mono text-[11px] font-normal text-slate-500">{team.jiraProject}</span>}
           </h2>
-          <Link to={`/dashboard/jira?weeks=${weeks}&team=${team.id}`} className="text-xs font-medium text-indigo-600 hover:text-indigo-800">
+          <Link to={`/dashboard/jira${query({ team: team.id })}`} className="text-xs font-medium text-indigo-600 hover:text-indigo-800">
             Jira metrics →
           </Link>
         </div>

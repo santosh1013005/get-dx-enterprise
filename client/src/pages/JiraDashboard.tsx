@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom';
 import { Area, Bar, CartesianGrid, Cell, ComposedChart, Legend, Line, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { useApi, type JiraReport } from '../lib/api';
 import { useFilters } from '../lib/filters';
-import { fmt, fmtDate, periodLabel } from '../lib/format';
+import { fmt, fmtDate } from '../lib/format';
 import { JIRA_METRICS, fmtDef, heatClass } from '../lib/metrics';
 import { AXIS, TOOLTIP_STYLE } from '../components/Charts';
 import { MetricCards } from '../components/MetricCards';
@@ -97,7 +97,7 @@ function SprintChart({ data }: { data: JiraReport['sprints'] }) {
 }
 
 export default function JiraDashboard() {
-  const { weeks, team, query } = useFilters();
+  const { team, query, describePeriod } = useFilters();
   const { data, error } = useApi<JiraReport>(`/jira${query()}`);
   if (error) return <ErrorState message={error} />;
   if (!data) return <Loading />;
@@ -114,7 +114,7 @@ export default function JiraDashboard() {
     <div className="space-y-6">
       <PageHeader
         title="Jira metrics"
-        subtitle={`Issue flow, sprint predictability and quality from ${data.teams.length} Jira project${data.teams.length === 1 ? '' : 's'} · Last ${data.period.weeks} weeks (${periodLabel(data.period)})`}
+        subtitle={`Issue flow, sprint predictability and quality from ${data.teams.length} Jira project${data.teams.length === 1 ? '' : 's'} · ${describePeriod(data.period)}`}
       />
 
       <MetricCards
@@ -165,7 +165,7 @@ export default function JiraDashboard() {
               {data.teams.map((t) => (
                 <tr key={t.id} className="hover:bg-slate-50/60">
                   <td className="px-5 py-2.5">
-                    <Link to={`/teams/${t.id}?weeks=${weeks}`} className="font-medium text-slate-800 hover:text-indigo-600">
+                    <Link to={`/teams/${t.id}${query({ team: null })}`} className="font-medium text-slate-800 hover:text-indigo-600">
                       {t.name}
                     </Link>
                     <div className="text-xs text-slate-400">

@@ -138,7 +138,7 @@ function cover(w: Writer, r: Report) {
   const periods = [...new Set(r.sections.map((s) => s.period).filter(Boolean))];
   const info: [string, string][] = [
     ['Scope', r.scope],
-    ['Time range', `Last ${r.weeks} weeks${periods.length ? ` - ${periods.join('; ')}` : ''}`],
+    ['Time range', `${r.range}${periods.length ? ` - ${periods.join('; ')}` : ''}`],
     ['Data source', r.source],
     ['Generated', r.generatedAt.toLocaleString('en-GB')],
   ];
@@ -373,7 +373,7 @@ function decorate(w: Writer, r: Report) {
     w.doc.setPage(p);
     if (p > 1) {
       w.font(7.5, 'normal', C.faint);
-      w.text(`${r.title} - ${r.scope} - last ${r.weeks} weeks`, M, 10, { maxWidth: CW - 30 });
+      w.text(`${r.title} - ${r.scope} - ${r.range}`, M, 10, { maxWidth: CW - 30 });
       w.line(M, 12, M + CW, 12, C.line, 0.2);
     }
     w.font(7.5, 'normal', C.faint);
@@ -385,7 +385,7 @@ function decorate(w: Writer, r: Report) {
 export async function createReportPdf(r: Report) {
   const { jsPDF } = await import('jspdf');
   const doc = new jsPDF({ unit: 'mm', format: 'a4', compress: true });
-  doc.setProperties({ title: clean(r.title), subject: clean(`${r.scope} - last ${r.weeks} weeks`), creator: 'DX Enterprise' });
+  doc.setProperties({ title: clean(r.title), subject: clean(`${r.scope} - ${r.range}`), creator: 'DX Enterprise' });
   const w = new Writer(doc);
   cover(w, r);
   for (const s of r.sections) {
@@ -404,5 +404,5 @@ export async function createReportPdf(r: Report) {
 
 export const reportFileName = (r: Report, slug: string) => {
   const part = (s: string) => clean(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-  return `dx-${part(slug)}-${part(r.scope)}-${r.weeks}w-${r.generatedAt.toISOString().slice(0, 10)}.pdf`;
+  return `dx-${part(slug)}-${part(r.scope)}-${r.rangeSlug}-${r.generatedAt.toISOString().slice(0, 10)}.pdf`;
 };

@@ -12,17 +12,18 @@ import { Card, Delta, ErrorState, Loading, PageHeader, StatCard } from '../compo
 import type { Overview } from '../lib/api';
 
 export default function DxiDashboard() {
-  const { team, params, setParam } = useFilters();
+  const { teams, params, setParam } = useFilters();
+  const teamParam = teams.join(',');
   const { meta } = useMeta();
   const snapshotParam = params.get('snapshot');
   const q = new URLSearchParams();
   if (snapshotParam) q.set('snapshot', snapshotParam);
-  if (team != null) q.set('team', String(team));
+  if (teamParam) q.set('team', teamParam);
   const { data, error } = useApi<DxiReport>(`/dxi?${q.toString()}`);
-  const trend = useApi<Overview>(`/overview?weeks=4${team != null ? `&team=${team}` : ''}`);
+  const trend = useApi<Overview>(`/overview?weeks=4${teamParam ? `&team=${teamParam}` : ''}`);
   const [driver, setDriver] = useState<DriverScore | null>(null);
 
-  useEffect(() => setDriver(null), [snapshotParam, team]);
+  useEffect(() => setDriver(null), [snapshotParam, teamParam]);
 
   const grouped = useMemo(() => {
     const out = new Map<string, DriverScore[]>();
@@ -124,7 +125,7 @@ export default function DxiDashboard() {
 
         <div className="space-y-4">
           {driver ? (
-            <CommentsPanel snapshotId={data.snapshot.id} driver={driver} team={team} onClose={() => setDriver(null)} />
+            <CommentsPanel snapshotId={data.snapshot.id} driver={driver} team={teamParam} onClose={() => setDriver(null)} />
           ) : (
             <Card title="Outcomes" subtitle="Perception of overall delivery">
               <ul className="space-y-4">
@@ -198,9 +199,9 @@ export default function DxiDashboard() {
   );
 }
 
-function CommentsPanel({ snapshotId, driver, team, onClose }: { snapshotId: number; driver: DriverScore; team: number | null; onClose: () => void }) {
+function CommentsPanel({ snapshotId, driver, team, onClose }: { snapshotId: number; driver: DriverScore; team: string; onClose: () => void }) {
   const q = new URLSearchParams({ driver: driver.key });
-  if (team != null) q.set('team', String(team));
+  if (team) q.set('team', team);
   const { data, error, loading } = useApi<Comment[]>(`/snapshots/${snapshotId}/comments?${q.toString()}`);
 
   return (

@@ -1,6 +1,8 @@
 import { apiGet, type DoraTier, type Meta, type Overview, type TeamRow, type DoraReport, type GitReport, type JiraReport, type AiReport, type DxiReport } from './api';
 import { METRICS, GIT_METRICS, JIRA_METRICS, CORE4, type MetricDef } from './metrics';
 import { periodLabel, type Kind } from './format';
+import { rangeLabel, type TimeRange } from './dateRange';
+import { rangeParams, teamScopeLabel } from './filters';
 
 export type SectionKey = 'core4' | 'dora' | 'dxi' | 'ai' | 'git' | 'jira';
 
@@ -32,7 +34,10 @@ export interface ReportSection {
 export interface Report {
   title: string;
   scope: string;
-  weeks: number;
+  /** Human-readable time range, e.g. "Last 12 weeks" or "Sep 12 - Dec 17". */
+  range: string;
+  /** Filename-safe time range, e.g. "12w" or "2026-09-12_2026-12-17". */
+  rangeSlug: string;
   source: string;
   generatedAt: Date;
   sections: ReportSection[];
@@ -78,13 +83,13 @@ function metric(key: string, def: MetricDef & { color?: string }, extra: Partial
   return { key, label: def.label, help: def.help, kind: def.kind, suffix: def.suffix, better: def.better, color: def.color ?? '#6366f1', value: null, previous: null, ...extra };
 }
 
-type Ctx = { weeks: number; team: number | null; meta: Meta | null };
+type Ctx = { range: TimeRange; teams: number[]; meta: Meta | null };
 
-const qs = ({ weeks, team }: Ctx) => `?weeks=${weeks}${team != null ? `&team=${team}` : ''}`;
+const teamParams = ({ teams }: Ctx): Record<string, string> => (teams.length ? { team: teams.join(',') } : {});
+const qs = (ctx: Ctx) => `?${new URLSearchParams({ ...rangeParams(ctx.range), ...teamParams(ctx) })}`;
 
 async function core4Section(ctx: Ctx): Promise<ReportSection> {
-  const [o, teams] = await Promise.all([apiGet<Overview>(`/overview${qs(ctx)}`), apiGet<TeamRow[]>(`/teams?weeks=${ctx.weeks}`)]);
-  const rows = ctx.team != null ? teams.filter((t) => t.id === ctx.team) : teams;
+  const [o, rows] = await Promise.all([apiGet<Overview>(`/overview${qs(ctx)}`), apiGet<TeamRow[]>(`/teams${qs(ctx)}`)]);
   const metrics = Object.entries(METRICS).map(([key, def]) => {
     const v = o.metrics[key] ?? { value: null, previous: null };
     const hasTeams = rows.some((t) => t.metrics[key]);
@@ -118,7 +123,7 @@ async function doraSection(ctx: Ctx): Promise<ReportSection> {
 async function dxiSection(ctx: Ctx): Promise<ReportSection> {
   let r: DxiReport;
   try {
-    r = await apiGet<DxiReport>(`/dxi${ctx.team != null ? `?team=${ctx.team}` : ''}`);
+    r = await apiGet<DxiReport>(`/dxi?${new URLSearchParams(teamParams(ctx))}`);
   } catch {
     return { key: 'dxi', title: 'Developer experience', period: '', note: 'No survey snapshots are available for this data source.', metrics: [] };
   }
@@ -206,6 +211,11 @@ async function jiraSection(ctx: Ctx): Promise<ReportSection> {
   return { key: 'jira', title: 'Jira metrics', period: periodLabel(j.period), metrics };
 }
 
+function reportScope(teams: number[], meta: Meta | null) {
+  const names = teams.map((id) => meta?.teams.find((t) => t.id === id)?.name).filter(Boolean);
+  return teams.length > 1 && names.length === teams.length && teams.length <= 3 ? names.join(', ') : teamScopeLabel(teams, meta);
+}
+
 const BUILDERS: Record<SectionKey, (ctx: Ctx) => Promise<ReportSection>> = {
   core4: core4Section,
   dora: doraSection,
@@ -216,17 +226,17 @@ const BUILDERS: Record<SectionKey, (ctx: Ctx) => Promise<ReportSection>> = {
 };
 
 /** Fetches the selected sections (optionally a single metric) for the current filters. */
-export async function buildReport(opts: { sections: SectionKey[]; metricKey?: string; weeks: number; team: number | null; meta: Meta | null }): Promise<Report> {
-  const ctx: Ctx = { weeks: opts.weeks, team: opts.team, meta: opts.meta };
+export async function buildReport(opts: { sections: SectionKey[]; metricKey?: string; range: TimeRange; teams: number[]; meta: Meta | null }): Promise<Report> {
+  const ctx: Ctx = { range: opts.range, teams: opts.teams, meta: opts.meta };
   const sections = await Promise.all(opts.sections.map((k) => BUILDERS[k](ctx)));
   if (opts.metricKey) for (const s of sections) s.metrics = s.metrics.filter((m) => m.key === opts.metricKey);
-  const teamName = opts.team != null ? opts.meta?.teams.find((t) => t.id === opts.team)?.name : null;
   const src = opts.meta?.source;
   const single = opts.metricKey ? sections[0]?.metrics[0]?.label : null;
   return {
     title: single ? `${single} report` : sections.length === 1 ? `${sections[0].title} report` : 'Engineering metrics report',
-    scope: teamName ?? 'All teams',
-    weeks: opts.weeks,
+    scope: reportScope(opts.teams, opts.meta),
+    range: rangeLabel(opts.range),
+    rangeSlug: opts.range.kind === 'weeks' ? `${opts.range.weeks}w` : `${opts.range.from}_${opts.range.to}`,
     source: src?.kind === 'devlake' ? `Apache DevLake${src.syncedAt ? ` (synced ${new Date(src.syncedAt).toLocaleString('en-GB')})` : ''}` : 'Sample data',
     generatedAt: new Date(),
     sections,

@@ -4,9 +4,10 @@ import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { Bot, FileDown, Gauge, GitPullRequest, LayoutDashboard, LogOut, Rocket, Search, Settings, ShieldCheck, SquareKanban, Users } from 'lucide-react';
 import { ROLE_LABELS, useAuth } from '../lib/auth';
 import { useMeta } from '../lib/meta';
-import { useFilters, WEEK_OPTIONS } from '../lib/filters';
+import { useFilters } from '../lib/filters';
 import { weekEndLabel } from '../lib/format';
-import { Segmented } from './ui';
+import { DateRangePicker } from './DateRangePicker';
+import { TeamsFilter } from './TeamsFilter';
 
 const NAV = [
   {
@@ -132,18 +133,18 @@ function TopBar() {
   const { pathname } = useLocation();
   const { meta } = useMeta();
   const { user } = useAuth();
-  const { weeks, team, setWeeks, setTeam } = useFilters();
+  const { range, teams, setRange, setTeams } = useFilters();
   const isDashboard = pathname.startsWith('/dashboard');
   const isReports = pathname === '/reports';
-  const hasTeamFilter = isDashboard || isReports;
-  const showWeeks = pathname !== '/dashboard/dxi' && pathname !== '/account' && !pathname.startsWith('/admin');
+  const hasTeamFilter = isDashboard || isReports || pathname === '/teams';
+  const showRange = pathname !== '/dashboard/dxi' && pathname !== '/account' && !pathname.startsWith('/admin');
   const title = TITLES[pathname] ?? (pathname.startsWith('/teams/') ? 'Team' : '');
   const section = isDashboard ? 'Dashboards' : isReports ? 'Reports' : pathname.startsWith('/admin') ? 'Administration' : pathname === '/account' ? 'Settings' : 'Organization';
   const pinnedTeam = user?.role === 'team_viewer' ? meta?.teams[0] : undefined;
 
   useEffect(() => {
-    if (pinnedTeam && team != null && team !== pinnedTeam.id) setTeam(null);
-  }, [pinnedTeam, team, setTeam]);
+    if (pinnedTeam && teams.some((id) => id !== pinnedTeam.id)) setTeams([]);
+  }, [pinnedTeam, teams, setTeams]);
 
   return (
     <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-slate-200 bg-white px-6">
@@ -169,35 +170,8 @@ function TopBar() {
         {hasTeamFilter && pinnedTeam && (
           <span className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700">{pinnedTeam.name}</span>
         )}
-        {hasTeamFilter && meta && !pinnedTeam && (
-          <select
-            aria-label="Team"
-            value={team ?? ''}
-            onChange={(e) => setTeam(e.target.value ? Number(e.target.value) : null)}
-            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 shadow-sm focus:border-indigo-400 focus:outline-none focus:ring-2 focus:ring-indigo-100"
-          >
-            <option value="">All teams</option>
-            {meta.groups.map((g) => (
-              <optgroup key={g} label={g}>
-                {meta.teams
-                  .filter((t) => t.group === g)
-                  .map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name}
-                    </option>
-                  ))}
-              </optgroup>
-            ))}
-          </select>
-        )}
-        {showWeeks && (
-          <Segmented
-            label="Time range"
-            value={weeks}
-            onChange={setWeeks}
-            options={WEEK_OPTIONS.map((w) => ({ value: w as number, label: `${w}w` }))}
-          />
-        )}
+        {showRange && <DateRangePicker value={range} onChange={setRange} lastWeekStart={meta?.weeks.last} />}
+        {hasTeamFilter && meta && !pinnedTeam && <TeamsFilter teams={meta.teams} groups={meta.groups} value={teams} onChange={setTeams} />}
       </div>
     </header>
   );

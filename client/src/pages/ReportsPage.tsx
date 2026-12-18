@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from 'react';
 import { Download, FileText, Loader2 } from 'lucide-react';
 import { useMeta } from '../lib/meta';
-import { useFilters } from '../lib/filters';
+import { teamScopeLabel, useFilters } from '../lib/filters';
+import { rangeLabel } from '../lib/dateRange';
 import { buildReport, SECTIONS, type SectionKey } from '../lib/report';
 import { Card, PageHeader } from '../components/ui';
 
@@ -27,17 +28,16 @@ function DownloadButton({ spinning, disabled, onClick, primary, children }: { sp
 
 export default function ReportsPage() {
   const { meta } = useMeta();
-  const { weeks, team } = useFilters();
+  const { range, teams } = useFilters();
   const [selected, setSelected] = useState<Set<SectionKey>>(() => new Set(SECTIONS.map((s) => s.key)));
   const [job, setJob] = useState<Job | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const teamName = team != null ? meta?.teams.find((t) => t.id === team)?.name : null;
 
   async function download(id: string, slug: string, sections: SectionKey[], metricKey?: string) {
     setJob({ id, label: slug });
     setError(null);
     try {
-      const [report, pdf] = await Promise.all([buildReport({ sections, metricKey, weeks, team, meta }), import('../lib/reportPdf')]);
+      const [report, pdf] = await Promise.all([buildReport({ sections, metricKey, range, teams, meta }), import('../lib/reportPdf')]);
       const doc = await pdf.createReportPdf(report);
       doc.save(pdf.reportFileName(report, slug));
     } catch (err) {
@@ -66,7 +66,7 @@ export default function ReportsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Reports"
-        subtitle={`Downloadable PDF reports with charts for every metric · ${teamName ?? 'All teams'} · Last ${weeks} weeks (change the team and time range in the top bar)`}
+        subtitle={`Downloadable PDF reports with charts for every metric · ${teamScopeLabel(teams, meta)} · ${rangeLabel(range)} (change the teams and date range in the top bar)`}
       />
 
       {error && <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm text-rose-700">{error}</div>}

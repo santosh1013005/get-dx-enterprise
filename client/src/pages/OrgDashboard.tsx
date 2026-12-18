@@ -1,8 +1,7 @@
 import { Link } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
 import { useApi, type Overview, type TeamRow } from '../lib/api';
-import { useFilters } from '../lib/filters';
-import { periodLabel } from '../lib/format';
+import { teamScopeLabel, useFilters } from '../lib/filters';
 import { useMeta } from '../lib/meta';
 import { benchmarkLabel } from '../lib/metrics';
 import { Core4Grid } from '../components/Core4Grid';
@@ -12,11 +11,11 @@ import { BenchmarkBar } from '../components/BenchmarkBar';
 import { Card, ErrorState, Loading, PageHeader } from '../components/ui';
 
 export default function OrgDashboard() {
-  const { weeks, team, query } = useFilters();
+  const { teams: selectedTeams, team, query, describePeriod } = useFilters();
   const { meta } = useMeta();
   const overview = useApi<Overview>(`/overview${query()}`);
-  const teams = useApi<TeamRow[]>(`/teams?weeks=${weeks}`);
-  const teamName = team != null ? meta?.teams.find((t) => t.id === team)?.name : null;
+  const teams = useApi<TeamRow[]>(`/teams${query()}`);
+  const scope = teamScopeLabel(selectedTeams, meta);
 
   if (overview.error) return <ErrorState message={overview.error} />;
   if (!overview.data) return <Loading />;
@@ -25,10 +24,10 @@ export default function OrgDashboard() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title={teamName ? `${teamName} overview` : 'Organization overview'}
+        title={selectedTeams.length ? `${scope} overview` : 'Organization overview'}
         subtitle={
           <>
-            DX Core 4 · {teamName ?? 'All teams'} · Last {o.period.weeks} weeks ({periodLabel(o.period)}) compared with the previous {o.period.weeks} weeks
+            DX Core 4 · {scope} · {describePeriod(o.period)}{o.period.weeks ? ` compared with the previous ${o.period.weeks} weeks` : ''}
           </>
         }
       />
@@ -51,12 +50,12 @@ export default function OrgDashboard() {
           subtitle="Relative performance across teams; greener is better. Click a column to sort."
           bodyClassName="p-2"
           actions={
-            <Link to={`/teams?weeks=${weeks}`} className="inline-flex items-center gap-1 text-xs font-medium text-indigo-600 hover:text-indigo-800">
+            <Link to={`/teams${query({ team: null })}`} className="inline-flex items-center gap-1 text-xs font-medium text-indigo-600 hover:text-indigo-800">
               All teams <ArrowRight className="h-3 w-3" />
             </Link>
           }
         >
-          {teams.error ? <ErrorState message={teams.error} /> : teams.data ? <TeamComparisonTable rows={teams.data} highlight={team} weeks={weeks} /> : <Loading />}
+          {teams.error ? <ErrorState message={teams.error} /> : teams.data ? <TeamComparisonTable rows={teams.data} highlight={team} linkQuery={query({ team: null })} /> : <Loading />}
         </Card>
         <Card
           className="lg:col-span-2"

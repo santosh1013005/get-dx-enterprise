@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom';
 import { Bar, BarChart, CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { useApi, type GitReport } from '../lib/api';
 import { useFilters } from '../lib/filters';
-import { fmt, fmtDate, periodLabel } from '../lib/format';
+import { fmt, fmtDate } from '../lib/format';
 import { GIT_METRICS, fmtDef, heatClass } from '../lib/metrics';
 import { AXIS, TOOLTIP_STYLE } from '../components/Charts';
 import { MetricCards } from '../components/MetricCards';
@@ -84,7 +84,7 @@ function ActivityChart({ data }: { data: GitReport['activity'] }) {
 }
 
 export default function GitDashboard() {
-  const { weeks, query } = useFilters();
+  const { query, describePeriod } = useFilters();
   const { data, error } = useApi<GitReport>(`/git${query()}`);
   if (error) return <ErrorState message={error} />;
   if (!data) return <Loading />;
@@ -100,7 +100,7 @@ export default function GitDashboard() {
     <div className="space-y-6">
       <PageHeader
         title="Git metrics"
-        subtitle={`Pull request flow and code review health from ${data.repos.length} repositories · Last ${data.period.weeks} weeks (${periodLabel(data.period)})`}
+        subtitle={`Pull request flow and code review health from ${data.repos.length} repositories · ${describePeriod(data.period)}`}
       />
 
       <MetricCards
@@ -135,7 +135,7 @@ export default function GitDashboard() {
               {data.teams.map((t) => (
                 <tr key={t.id} className="hover:bg-slate-50/60">
                   <td className="px-5 py-2.5">
-                    <Link to={`/teams/${t.id}?weeks=${weeks}`} className="font-medium text-slate-800 hover:text-indigo-600">
+                    <Link to={`/teams/${t.id}${query({ team: null })}`} className="font-medium text-slate-800 hover:text-indigo-600">
                       {t.name}
                     </Link>
                     <div className="text-xs text-slate-400">{t.group}</div>

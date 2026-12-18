@@ -2,14 +2,14 @@ import { Link } from 'react-router-dom';
 import { Area, AreaChart, CartesianGrid, Legend, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis, ZAxis } from 'recharts';
 import { useApi, type AiReport } from '../lib/api';
 import { useFilters } from '../lib/filters';
-import { fmt, fmtDate, periodLabel } from '../lib/format';
+import { fmt, fmtDate } from '../lib/format';
 import { AXIS, TOOLTIP_STYLE } from '../components/Charts';
 import { Card, Delta, ErrorState, Loading, PageHeader, StatCard } from '../components/ui';
 
 const TOOL_COLORS = ['#6366f1', '#0ea5e9', '#10b981', '#f59e0b', '#f43f5e', '#8b5cf6'];
 
 export default function AiDashboard() {
-  const { weeks, team, query } = useFilters();
+  const { team, query, describePeriod } = useFilters();
   const { data, error } = useApi<AiReport>(`/ai${query()}`);
   if (error) return <ErrorState message={error} />;
   if (!data) return <Loading />;
@@ -17,7 +17,7 @@ export default function AiDashboard() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="AI impact" subtitle={`Adoption and impact of AI coding tools · Last ${data.period.weeks} weeks (${periodLabel(data.period)})`} />
+      <PageHeader title="AI impact" subtitle={`Adoption and impact of AI coding tools · ${describePeriod(data.period)}`} />
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard label="Weekly adoption" help="% of engineers using at least one AI tool each week." accent="#6366f1" value={fmt(m.adoption.value, 'percent')} delta={<Delta value={m.adoption.value} previous={m.adoption.previous} kind="percent" />} />
@@ -114,7 +114,7 @@ export default function AiDashboard() {
                 .map((t) => (
                   <tr key={t.id} className={team === t.id ? 'bg-indigo-50/60' : 'hover:bg-slate-50'}>
                     <td className="px-5 py-2.5">
-                      <Link to={`/teams/${t.id}?weeks=${weeks}`} className="font-medium text-slate-800 hover:text-indigo-600">
+                      <Link to={`/teams/${t.id}${query({ team: null })}`} className="font-medium text-slate-800 hover:text-indigo-600">
                         {t.name}
                       </Link>
                     </td>

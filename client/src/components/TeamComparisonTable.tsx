@@ -17,7 +17,7 @@ const SHORT: Record<string, string> = {
   aiAdoption: 'AI adoption',
 };
 
-export function TeamComparisonTable({ rows, highlight, weeks }: { rows: TeamRow[]; highlight?: number | null; weeks: number }) {
+export function TeamComparisonTable({ rows, highlight, linkQuery }: { rows: TeamRow[]; highlight?: number | null; linkQuery: string }) {
   const [sort, setSort] = useState<{ key: string; dir: 'asc' | 'desc' }>({ key: 'dxi', dir: 'desc' });
 
   const ranges = useMemo(() => {
@@ -63,7 +63,7 @@ export function TeamComparisonTable({ rows, highlight, weeks }: { rows: TeamRow[
           {sorted.map((row) => (
             <tr key={row.id} className={clsx('group', highlight === row.id && 'outline-2 -outline-offset-2 outline-indigo-400')}>
               <td className="border-t border-slate-100 px-3 py-2">
-                <Link to={`/teams/${row.id}?weeks=${weeks}`} className="font-medium text-slate-800 group-hover:text-indigo-600">
+                <Link to={`/teams/${row.id}${linkQuery}`} className="font-medium text-slate-800 group-hover:text-indigo-600">
                   {row.name}
                 </Link>
                 <div className="text-xs text-slate-400">{row.group}</div>

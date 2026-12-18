@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom';
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { useApi, type DoraReport } from '../lib/api';
 import { useFilters } from '../lib/filters';
-import { fmt, fmtDate, periodLabel, type Kind } from '../lib/format';
+import { fmt, fmtDate, type Kind } from '../lib/format';
 import { AXIS, TOOLTIP_STYLE } from '../components/Charts';
 import { Card, Delta, ErrorState, Loading, PageHeader, StatCard, TierBadge } from '../components/ui';
 
@@ -14,7 +14,7 @@ const DORA: { key: keyof DoraReport['metrics']; label: string; kind: Kind; bette
 ];
 
 export default function DoraDashboard() {
-  const { weeks, query } = useFilters();
+  const { query, describePeriod } = useFilters();
   const { data, error } = useApi<DoraReport>(`/dora${query()}`);
   if (error) return <ErrorState message={error} />;
   if (!data) return <Loading />;
@@ -23,7 +23,7 @@ export default function DoraDashboard() {
     <div className="space-y-6">
       <PageHeader
         title="DORA metrics"
-        subtitle={`Software delivery performance · Last ${data.period.weeks} weeks (${periodLabel(data.period)}) · Tiers per DORA State of DevOps benchmarks`}
+        subtitle={`Software delivery performance · ${describePeriod(data.period)} · Tiers per DORA State of DevOps benchmarks`}
       />
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -88,7 +88,7 @@ export default function DoraDashboard() {
               {data.teams.map((t) => (
                 <tr key={t.id} className="hover:bg-slate-50">
                   <td className="px-5 py-3">
-                    <Link to={`/teams/${t.id}?weeks=${weeks}`} className="font-medium text-slate-800 hover:text-indigo-600">
+                    <Link to={`/teams/${t.id}${query({ team: null })}`} className="font-medium text-slate-800 hover:text-indigo-600">
                       {t.name}
                     </Link>
                     <div className="text-xs text-slate-400">{t.group}</div>

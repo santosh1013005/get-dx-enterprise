@@ -121,3 +121,45 @@ test('jira endpoint returns flow, sprint and issue metrics', async () => {
   assert.equal(typeof detail.body.git.cycleTimeHours.value, 'number');
   assert.equal(typeof detail.body.jira.sayDo.value, 'number');
 });
+
+test('custom date range selects weeks starting within it and compares with the preceding window', async () => {
+  const meta = (await get('/meta')).body;
+  const last = meta.weeks.last;
+  const addDays = (iso, d) => new Date(Date.parse(`${iso}T00:00:00Z`) + d * 86_400_000).toISOString().slice(0, 10);
+  const from = addDays(last, -7 * 4 - 2);
+  const to = addDays(last, 3);
+  const { status, body } = await get(`/overview?from=${from}&to=${to}`);
+  assert.equal(status, 200);
+  assert.equal(body.period.weeks, 5);
+  assert.equal(body.period.end, last);
+  assert.equal(typeof body.metrics.prsPerEngineer.previous, 'number');
+  const weeks = await get('/git?weeks=5');
+  const ranged = await get(`/git?from=${from}&to=${to}`);
+  assert.deepEqual(ranged.body.metrics, weeks.body.metrics);
+  assert.equal((await get('/overview?from=2026-02-30&to=2026-03-01')).status, 400);
+  assert.equal((await get('/overview?from=2026-05-01&to=2026-04-01')).status, 400);
+  assert.equal((await get('/overview?from=2026-05-01')).status, 400);
+  const empty = await get('/overview?from=2010-01-01&to=2010-02-01');
+  assert.equal(empty.body.period.weeks, 0);
+});
+
+test('weeks accepts any whole number of weeks', async () => {
+  assert.equal((await get('/overview?weeks=2')).body.period.weeks, 2);
+  assert.equal((await get('/overview?weeks=abc')).body.period.weeks, 12);
+});
+
+test('team filter accepts multiple teams', async () => {
+  const two = await get('/git?weeks=12&team=2,3');
+  assert.deepEqual(two.body.teams.map((t) => t.id).sort(), [2, 3]);
+  assert.ok(two.body.repos.every((r) => [2, 3].includes(r.teamId)));
+  const dora = await get('/dora?weeks=12&team=1,4,5');
+  assert.equal(dora.body.teams.length, 3);
+  const teams = await get('/teams?weeks=12&team=1,2');
+  assert.deepEqual(teams.body.map((t) => t.id).sort(), [1, 2]);
+  const dxi = await get('/dxi?team=1,2');
+  assert.equal(dxi.body.heatmap.length, 2);
+  assert.equal((await get('/overview?team=1,999')).status, 400);
+  const one = await get('/overview?weeks=4&team=1');
+  const pair = await get('/overview?weeks=4&team=1,2');
+  assert.notEqual(one.body.metrics.prsPerEngineer.value, pair.body.metrics.prsPerEngineer.value);
+});

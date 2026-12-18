@@ -2,14 +2,15 @@ import { Link } from 'react-router-dom';
 import { Users } from 'lucide-react';
 import { useApi, type TeamRow } from '../lib/api';
 import { useFilters } from '../lib/filters';
+import { rangeLabel } from '../lib/dateRange';
 import { fmtMetric, METRICS } from '../lib/metrics';
 import { Delta, ErrorState, Loading, PageHeader } from '../components/ui';
 
 const CARD_METRICS = ['dxi', 'prsPerEngineer', 'changeFailureRate', 'leadTimeHours'];
 
 export default function TeamsPage() {
-  const { weeks } = useFilters();
-  const { data, error } = useApi<TeamRow[]>(`/teams?weeks=${weeks}`);
+  const { range, query } = useFilters();
+  const { data, error } = useApi<TeamRow[]>(`/teams${query()}`);
   if (error) return <ErrorState message={error} />;
   if (!data) return <Loading />;
 
@@ -18,7 +19,7 @@ export default function TeamsPage() {
 
   return (
     <div className="space-y-8">
-      <PageHeader title="Teams" subtitle={`${data.length} teams · ${engineers} engineers · ${groups.length} groups · last ${weeks} weeks`} />
+      <PageHeader title="Teams" subtitle={`${data.length} teams · ${engineers} engineers · ${groups.length} groups · ${range.kind === 'weeks' ? rangeLabel(range).toLowerCase() : rangeLabel(range)}`} />
       {groups.map((g) => (
         <section key={g}>
           <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-500">{g}</h2>
@@ -28,7 +29,7 @@ export default function TeamsPage() {
               .map((t) => (
                 <Link
                   key={t.id}
-                  to={`/teams/${t.id}?weeks=${weeks}`}
+                  to={`/teams/${t.id}${query({ team: null })}`}
                   className="group rounded-xl border border-slate-200 bg-white p-5 shadow-sm transition hover:border-indigo-300 hover:shadow-md"
                 >
                   <div className="flex items-start justify-between">
