@@ -94,6 +94,19 @@ CREATE TABLE helix_weekly (
 );
 CREATE INDEX idx_helix_weekly_week ON helix_weekly(week_start, team_id);
 
+-- Critical and high vulnerability findings from security tools per repository; fixed_on is NULL while the finding is open.
+CREATE TABLE security_findings (
+  id INTEGER PRIMARY KEY,
+  repo_id INTEGER NOT NULL REFERENCES repositories(id) ON DELETE CASCADE,
+  team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  tool TEXT NOT NULL CHECK (tool IN ('snyk', 'semgrep', 'ghas')),
+  severity TEXT NOT NULL CHECK (severity IN ('critical', 'high')),
+  opened_on TEXT NOT NULL,
+  fixed_on TEXT,
+  CHECK (fixed_on IS NULL OR fixed_on >= opened_on)
+);
+CREATE INDEX idx_security_findings_opened ON security_findings(opened_on, team_id);
+
 CREATE TABLE jira_weekly (
   team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
   week_start TEXT NOT NULL,
@@ -205,6 +218,7 @@ export const TABLES = [
   'git_weekly',
   'sonar_weekly',
   'helix_weekly',
+  'security_findings',
   'repositories',
   'jira_weekly',
   'jira_sprints',
@@ -271,10 +285,9 @@ export function isSeeded(db) {
     return cols.every((c) => have.has(c));
   });
   if (!columnsOk) return false;
-  // Sample data must include Sonar and Helix data for its repositories; DevLake data may legitimately have none.
+  // Sample data must include Sonar, Helix and security tool data for its repositories; DevLake data may legitimately have none.
   const sample = db.prepare("SELECT 1 FROM data_source WHERE kind = 'sample'").get();
   const hasRepos = db.prepare('SELECT 1 FROM repositories LIMIT 1').get();
-  const hasSonar = db.prepare('SELECT 1 FROM sonar_weekly LIMIT 1').get();
-  const hasHelix = db.prepare('SELECT 1 FROM helix_weekly LIMIT 1').get();
-  return !(sample && hasRepos && (!hasSonar || !hasHelix));
+  const has = (table) => db.prepare(`SELECT 1 FROM ${table} LIMIT 1`).get();
+  return !(sample && hasRepos && !['sonar_weekly', 'helix_weekly', 'security_findings'].every(has));
 }

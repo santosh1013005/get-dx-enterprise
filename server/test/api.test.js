@@ -169,6 +169,55 @@ test('helix incidents cover every existing repository; sample data without them 
   assert.equal(isSeeded(db), false);
 });
 
+test('security endpoint returns vulnerability SLA buckets and backlogs per tool, team and repository', async () => {
+  const { body } = await get('/security?weeks=13');
+  assert.equal(body.period.weeks, 13);
+  assert.deepEqual(body.tools.map((t) => t.key), ['snyk', 'semgrep', 'ghas']);
+  for (const key of ['openCritical', 'openHigh', 'criticalRaised', 'highRaised', 'slaCompliance', 'slaBreaches', 'backlog', 'meanDaysToFix']) {
+    assert.equal(typeof body.metrics[key].value, 'number', key);
+    assert.equal(typeof body.metrics[key].previous, 'number', key);
+    assert.equal(body.metrics[key].series.length, 13, key);
+  }
+  const m = Object.fromEntries(Object.entries(body.metrics).map(([k, v]) => [k, v.value]));
+  assert.equal(m.critical0to3 + m.critical4to7 + m.criticalOver7, m.criticalRaised);
+  assert.equal(m.high0to10 + m.high11to15 + m.highOver15, m.highRaised);
+  assert.equal(m.slaBreaches, m.criticalOver7 + m.highOver15);
+  assert.equal(m.backlog, m.criticalPrevBacklog + m.criticalOldBacklog + m.highPrevBacklog + m.highOldBacklog);
+  assert.ok(m.openCritical >= m.criticalPrevBacklog + m.criticalOldBacklog);
+  assert.ok(m.slaCompliance >= 0 && m.slaCompliance <= 100);
+  for (const key of ['openCritical', 'openHigh', 'criticalRaised', 'highOver15', 'highOldBacklog']) {
+    assert.equal(body.tools.reduce((a, t) => a + t.current[key], 0), m[key], key);
+    assert.equal(body.teams.reduce((a, t) => a + (t[key] ?? 0), 0), m[key], key);
+    assert.equal(body.repos.reduce((a, r) => a + r[key], 0), m[key], key);
+  }
+  const snyk = body.tools.find((t) => t.key === 'snyk').current;
+  assert.equal(body.teams.reduce((a, t) => a + (t.tools?.snyk?.openHigh ?? 0), 0), snyk.openHigh);
+  assert.equal(body.trend.length, 13);
+  const last = body.trend.at(-1);
+  assert.equal(last.snyk + last.semgrep + last.ghas, m.openCritical + m.openHigh);
+  assert.equal(last.critical, m.openCritical);
+  assert.equal(body.metrics.openHigh.series.at(-1).value, m.openHigh);
+  assert.equal(body.teams.length, 10);
+
+  const one = await get('/security?weeks=13&team=3');
+  assert.equal(one.body.teams.length, 1);
+  assert.ok(one.body.repos.length > 0 && one.body.repos.every((r) => r.teamId === 3));
+  assert.equal((await get('/security?team=999')).status, 400);
+  assert.equal(typeof (await get('/teams/3?weeks=13')).body.security.openCritical.value, 'number');
+});
+
+test('security findings cover every existing repository; sample data without them is re-seeded', async () => {
+  const db = openDb(':memory:');
+  seed(db, { weeks: 8, now: new Date('2026-12-15T00:00:00Z') });
+  const missing = db.prepare(`SELECT r.id FROM repositories r
+    WHERE NOT EXISTS (SELECT 1 FROM security_findings f WHERE f.repo_id = r.id AND f.team_id = r.team_id)`).all();
+  assert.equal(missing.length, 0);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM security_findings WHERE fixed_on > ?').get('2026-12-13').n, 0);
+  assert.equal(isSeeded(db), true);
+  db.exec('DELETE FROM security_findings');
+  assert.equal(isSeeded(db), false);
+});
+
 test('sonar endpoint returns latest-state quality metrics, trends, repos and teams', async () => {
   const { body } = await get('/sonar?weeks=12');
   assert.equal(body.period.weeks, 12);

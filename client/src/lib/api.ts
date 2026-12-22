@@ -270,6 +270,39 @@ export interface HelixReport {
   teams: ({ id: number; name: string; group: string; monthly: Record<string, HelixStats | null> } & Partial<HelixStats>)[];
 }
 
+export interface SecurityStats {
+  openCritical: number;
+  openHigh: number;
+  criticalRaised: number;
+  critical0to3: number;
+  critical4to7: number;
+  criticalOver7: number;
+  criticalPrevBacklog: number;
+  criticalOldBacklog: number;
+  highRaised: number;
+  high0to10: number;
+  high11to15: number;
+  highOver15: number;
+  highPrevBacklog: number;
+  highOldBacklog: number;
+  slaCompliance: number | null;
+  slaBreaches: number;
+  backlog: number;
+  meanDaysToFix: number | null;
+}
+
+export type SecurityToolKey = 'snyk' | 'semgrep' | 'ghas';
+
+export interface SecurityReport {
+  period: Period;
+  asOf: string | null;
+  tools: { key: SecurityToolKey; name: string; description: string; current: SecurityStats | null; previous: SecurityStats | null }[];
+  metrics: Record<string, MetricValue>;
+  trend: ({ week: string; critical: number } & Record<SecurityToolKey, number>)[];
+  repos: ({ id: number; name: string; language: string; teamId: number; teamName: string; tools: Record<SecurityToolKey, SecurityStats | null> } & SecurityStats)[];
+  teams: ({ id: number; name: string; group: string; tools?: Record<SecurityToolKey, SecurityStats | null> } & Partial<SecurityStats>)[];
+}
+
 export interface TeamDetailResponse {
   team: Team;
   overview: Overview;
@@ -278,6 +311,7 @@ export interface TeamDetailResponse {
   jira: Record<string, MetricValue>;
   sonar: Record<string, MetricValue>;
   helix: Record<string, MetricValue>;
+  security: Record<string, MetricValue>;
 }
 
 export const UNAUTHORIZED_EVENT = 'dx:unauthorized';

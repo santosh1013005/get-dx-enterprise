@@ -1,10 +1,10 @@
-import { apiGet, type DoraTier, type Meta, type Overview, type TeamRow, type DoraReport, type GitReport, type JiraReport, type SonarReport, type HelixReport, type AiReport, type DxiReport } from './api';
-import { METRICS, GIT_METRICS, JIRA_METRICS, SONAR_METRICS, HELIX_METRICS, CORE4, type MetricDef } from './metrics';
+import { apiGet, type DoraTier, type Meta, type Overview, type TeamRow, type DoraReport, type GitReport, type JiraReport, type SonarReport, type HelixReport, type SecurityReport, type AiReport, type DxiReport } from './api';
+import { METRICS, GIT_METRICS, JIRA_METRICS, SONAR_METRICS, HELIX_METRICS, SECURITY_METRICS, CORE4, type MetricDef } from './metrics';
 import { periodLabel, type Kind } from './format';
 import { rangeLabel, type TimeRange } from './dateRange';
 import { rangeParams, teamScopeLabel } from './filters';
 
-export type SectionKey = 'core4' | 'dora' | 'dxi' | 'ai' | 'git' | 'jira' | 'sonar' | 'helix';
+export type SectionKey = 'core4' | 'dora' | 'dxi' | 'ai' | 'git' | 'jira' | 'sonar' | 'helix' | 'security';
 
 export interface ReportMetric {
   key: string;
@@ -77,6 +77,7 @@ export const SECTIONS: { key: SectionKey; title: string; description: string; me
   { key: 'jira', title: 'Jira metrics', description: 'Issue flow, velocity and sprint predictability', metrics: () => Object.entries(JIRA_METRICS).map(([key, d]) => ({ key, label: d.label })) },
     { key: 'sonar', title: 'Sonar metrics', description: 'Quality gate, coverage, issues, technical debt and ratings', metrics: () => Object.entries(SONAR_METRICS).map(([key, d]) => ({ key, label: d.label })) },
     { key: 'helix', title: 'Helix metrics', description: 'BMC Helix incident inflow, resolution, severity and MTTR', metrics: () => Object.entries(HELIX_METRICS).map(([key, d]) => ({ key, label: d.label })) },
+    { key: 'security', title: 'Security tools', description: 'Snyk, Semgrep and GHAS vulnerability SLA, open findings and backlogs', metrics: () => Object.entries(SECURITY_METRICS).map(([key, d]) => ({ key, label: d.label })) },
   ];
 
 const weekSeries = (series: { week: string; value: number | null }[] | undefined) => series?.map((p) => ({ label: p.week, value: p.value }));
@@ -255,6 +256,29 @@ async function helixSection(ctx: Ctx): Promise<ReportSection> {
   };
 }
 
+async function securitySection(ctx: Ctx): Promise<ReportSection> {
+  const s = await apiGet<SecurityReport>(`/security${qs(ctx)}`);
+  const metrics = Object.entries(SECURITY_METRICS).map(([key, def]) => {
+    const v = s.metrics[key] ?? { value: null, previous: null };
+    return metric(key, def, {
+      value: v.value,
+      previous: v.previous,
+      series: weekSeries(v.series),
+      seriesTitle: 'Weekly (findings raised that week; open counts at week end)',
+      teams: s.teams.map((t) => ({ name: t.name, value: (t as Record<string, unknown>)[key] as number | null ?? null })),
+    });
+  });
+  return {
+    key: 'security',
+    title: 'Security tools',
+    period: periodLabel(s.period),
+    note: s.repos.length
+      ? 'Snyk, Semgrep and GHAS combined. SLA: critical ≤ 3 days, high ≤ 10 days; breaches are critical > 7 days and high > 15 days. Open counts and backlogs are at the end of the period.'
+      : 'No Snyk, Semgrep or GHAS data is available for this data source.',
+    metrics,
+  };
+}
+
 function reportScope(teams: number[], meta: Meta | null) {
   const names = teams.map((id) => meta?.teams.find((t) => t.id === id)?.name).filter(Boolean);
   return teams.length > 1 && names.length === teams.length && teams.length <= 3 ? names.join(', ') : teamScopeLabel(teams, meta);
@@ -269,6 +293,7 @@ const BUILDERS: Record<SectionKey, (ctx: Ctx) => Promise<ReportSection>> = {
   jira: jiraSection,
   sonar: sonarSection,
   helix: helixSection,
+  security: securitySection,
 };
 
 /** Fetches the selected sections (optionally a single metric) for the current filters. */

@@ -7,7 +7,7 @@
 | Product      | DX Enterprise – Developer Productivity Platform |
 | Version      | 1.0.0 (`package.json`)                   |
 | Status       | Draft – sample data only                 |
-| Last updated | 2026-12-23 (Helix metrics) |
+| Last updated | 2026-12-23 (Security tools) |
 
 ---
 
@@ -121,7 +121,8 @@ Key modules:
 | `/teams`           | Teams               | Team cards |
 | `/dashboard/sonar` | Sonar metrics       | Quality gate pass rate; coverage; duplications; bugs; vulnerabilities; code smells; hotspots; technical debt; reliability/security/maintainability ratings; issue and coverage trends; team heatmap; per-project table |
 | `/dashboard/helix` | Helix metrics       | BMC Helix incidents: inflow (user/alert), resolved, severity mix, resolution rate, change caused failures, MTTR per severity; incident flow and severity charts; monthly-by-team table (as in the Engineering Office holistic trend report); team heatmap; per-service table |
-| `/teams/:id`       | Team detail         | Core 4, DXI, Git, Jira, Sonar and Helix highlights, strengths and opportunities |
+| `/dashboard/security` | Security tools   | Snyk, Semgrep and GHAS critical/high findings: open counts, SLA compliance, breaches, backlog, mean time to fix; per-tool cards; open-findings trend by tool; Vulnerability SLA table by team (all tools or one tool, as in the Engineering Office holistic trend report); per-repository table |
+| `/teams/:id`       | Team detail         | Core 4, DXI, Git, Jira, Sonar, Helix and Security tools highlights, strengths and opportunities |
 | `/reports`         | Reports             | Download PDF or CSV reports for the current team and time range (§4.4) |
 | `/account`         | Account             | Profile (name, email, role, team) and change password |
 | `/admin/users`     | Users (admin only)  | Add user; change role/team; enable/disable; reset password; delete. Own account cannot change role, be disabled or be deleted. Route is not registered for non-admins (falls through to 404) |
@@ -129,17 +130,17 @@ Key modules:
 
 When auth is enabled and there is no valid session, every route renders the **Sign in** page in place (the URL is kept, so the user lands on the requested page after signing in). When auth is disabled there is no sign-in page; `/account` and `/admin/users` are not registered, and the sidebar footer shows "Guest" / "Sign-in disabled" without Account/Sign out controls.
 
-Navigation sections: **Dashboards** (Org, DORA, DXI, AI), **Data sources** (Git, Jira, Sonar, Helix), **Organization** (Teams), **Reports** (Reports), **Administration** (Users – admin only). The sidebar footer shows the signed-in user and role, an Account link and a Sign out button.
+Navigation sections: **Dashboards** (Org, DORA, DXI, AI), **Data sources** (Git, Jira, Sonar, Helix, Security tools), **Organization** (Teams), **Reports** (Reports), **Administration** (Users – admin only). The sidebar footer shows the signed-in user and role, an Account link and a Sign out button.
 
 The top bar shows a data-source badge from `/api/meta` `source` (**Sample data** or **DevLake**, with the last sync time as a tooltip) next to "Data through". The team selector is shown on dashboards and on `/reports`.
 
 ### 4.4 Reports
 
 - **FR-R1** `/reports` offers three downloads, each as PDF or CSV and all using the current `weeks` and `team` filters:
-  - **Full report** – any combination of sections (Core 4, DORA, DXI, AI, Git, Jira, Sonar, Helix), selected with checkboxes; disabled when none are selected.
+  - **Full report** – any combination of sections (Core 4, DORA, DXI, AI, Git, Jira, Sonar, Helix, Security tools), selected with checkboxes; disabled when none are selected.
   - **Section report** – one section.
   - **Metric report** – a single metric.
-- **FR-R2** The report is built client-side from the existing data endpoints (`/overview`, `/teams`, `/dora`, `/dxi`, `/ai`, `/git`, `/jira`, `/sonar`, `/helix`); no new API. `/teams` has no team filter, so team rows are filtered in the client.
+- **FR-R2** The report is built client-side from the existing data endpoints (`/overview`, `/teams`, `/dora`, `/dxi`, `/ai`, `/git`, `/jira`, `/sonar`, `/helix`, `/security`); no new API. `/teams` has no team filter, so team rows are filtered in the client.
 - **FR-R3** Page 1 is a cover with scope, time range (DXI: latest snapshot vs previous), data source, generation time and a summary table per section: metric, current, previous, change, tier/level.
 - **FR-R4** Each metric block shows a description and KPI boxes (current, previous, change coloured by polarity, tier/benchmark or target direction). It also shows a trend chart when the series has ≥ 2 values (weekly, per sprint, or per DXI snapshot). When the report covers more than one team, a team bar chart is added: sorted best first, with Overall line, DORA tier colours and DXI P50/P75/P90 lines.
 - **FR-R5** A section without data shows a note instead of failing (e.g. DXI after a DevLake sync → `/dxi` 404).
@@ -211,7 +212,8 @@ A **period** is `{ weeks, start, end }` (ISO week-start dates, Mondays).
 | `/teams` | `weeks` | 200 | – | `[{ ...team, metrics }]` (Core 4 metrics + `dxi`; team_viewer: own team only) |
 | `/sonar` | `weeks`, `team` | 200 | 400 | `period`, `asOf`, `metrics` (see §7.6), `issues[]` (bugs, vulnerabilities, code smells, hotspots per week), `coverage[]` (coverage, duplications per week), `repos[]` (latest state per project incl. `qualityGate`), `teams[]` |
 | `/helix` | `weeks`, `team` | 200 | 400 | `period`, `metrics` (see §7.7), `flow[]` (user/alert inflow and resolved per week), `severity[]` (critical/high/medium/low per week), `months[]` (`YYYY-MM` touched by the window), `repos[]` (totals per service), `teams[]` (totals plus `monthly[month]`) |
-| `/teams/:id` | `weeks` | 200 | 403 (team_viewer, other team), 404 | `team`, `overview`, `dxi`, `git` (metrics), `jira` (metrics), `sonar` (metrics), `helix` (metrics) |
+| `/teams/:id` | `weeks` | 200 | 403 (team_viewer, other team), 404 | `team`, `overview`, `dxi`, `git` (metrics), `jira` (metrics), `sonar` (metrics), `helix` (metrics), `security` (metrics) |
+| `/security` | `weeks`, `team` | 200 | 400 | `period`, `asOf` (last day of the window), `tools[]` (`key`, `name`, `description`, `current`/`previous` stats), `metrics` (see §7.8), `trend[]` (open findings per tool and open critical per week end), `repos[]` (stats + `tools[key]`), `teams[]` (stats + `tools[key]`) |
 
 Rules:
 - When `team` is set, `teams[]` in `/dora`, `/ai`, `/git`, `/jira` contains only that team, and `/git` `repos[]` contains only that team's repositories.
@@ -232,6 +234,7 @@ SQLite schema defined in `server/src/db.js` (`SCHEMA`). All child tables cascade
 | `jira_weekly` | `(team_id, week_start)` | `issues_created`, `issues_resolved`, `stories_resolved`, `tasks_resolved`, `bugs_resolved`, `bugs_created`, `story_points_completed`, `cycle_time_days`, `lead_time_days`, `wip`, `blocked` |
 | `sonar_weekly` | `(repo_id, week_start)` | `team_id`, `ncloc`, `bugs`, `vulnerabilities`, `code_smells`, `security_hotspots`, `security_hotspots_reviewed`, `coverage`, `duplicated_lines_density`, `sqale_index` (minutes), `reliability_rating`, `security_rating`, `maintainability_rating` (1=A … 5=E), `quality_gate_passed` (0/1) |
 | `helix_weekly` | `(repo_id, week_start)` | `team_id`, `inflow_user`, `inflow_alert`, `inflow_sev1..4` (1 = critical … 4 = low), `resolved_user`, `resolved_alert`, `resolved_sev1..4` (incidents raised that week and since resolved), `restore_hours_sev1..4` (Σ hours to restore resolved incidents), `change_caused` |
+| `security_findings` | `id` | `repo_id`, `team_id`, `tool` (`snyk` \| `semgrep` \| `ghas`), `severity` (`critical` \| `high`), `opened_on`, `fixed_on` (NULL while open) |
 | `jira_sprints` | `id` | `team_id`, `name`, `start_date`, `end_date`, `committed_points`, `added_points`, `completed_points`, `carried_over_points` |
 | `drivers` | `key` | `name`, `category` (Flow state / Feedback loops / Cognitive load / Outcome), `description`, `p50`, `p75`, `p90`, `sort_order` |
 | `snapshots` | `id` | `name`, `closed_at`, `participation_rate` (0–1) |
@@ -352,6 +355,23 @@ BMC Helix incidents are attributed to the existing repositories (services) and t
 | `mttrSev1` … `mttrSev4` | Σ restore_hours_sevN / Σ resolved_sevN (null when none resolved) | ↓ |
 | `mttrHours` | Σ restore hours / Σ resolved | ↓ |
 
+### 7.8 Security tools (from `security_findings`)
+
+Snyk (SCA), Semgrep (SAST) and GitHub Advanced Security findings, attributed to the existing repositories and their teams. Stats are evaluated at the window end `end` (last week start + 6 days); `previous` uses the previous window; each `series` point is the same calculation for a single week (backlog boundary one week earlier). A finding is open at `end` when `fixed_on` is NULL or after `end`. Age = days from `opened_on` to `fixed_on`, or to `end` if still open.
+
+| Key | Formula | Better |
+| --- | --- | --- |
+| `openCritical` / `openHigh` | Findings opened ≤ end and open at end | ↓ |
+| `criticalRaised` / `highRaised` | Findings opened within the window | ↓ |
+| `critical0to3` / `critical4to7` / `criticalOver7` | Critical raised in the window by age ≤ 3, 4–7, > 7 days | ↑ / ↓ / ↓ |
+| `high0to10` / `high11to15` / `highOver15` | High raised in the window by age ≤ 10, 11–15, > 15 days | ↑ / ↓ / ↓ |
+| `criticalPrevBacklog` / `highPrevBacklog` | Open at end, opened in the previous window (the report's "Q2 backlogs" for a quarter) | ↓ |
+| `criticalOldBacklog` / `highOldBacklog` | Open at end, opened before the previous window ("old backlogs") | ↓ |
+| `slaCompliance` | (critical0to3 + high0to10) / (criticalRaised + highRaised) × 100 | ↑ |
+| `slaBreaches` | criticalOver7 + highOver15 | ↓ |
+| `backlog` | Σ previous + older backlogs (both severities) | ↓ |
+| `meanDaysToFix` | Mean age of findings raised and fixed within the window | ↓ |
+
 ## 8. Sample data (seed)
 
 - Deterministic PRNG (`mulberry32`, default seed `20261215`); `seed(db, { weeks = 52, now, seedValue })`.
@@ -361,6 +381,7 @@ BMC Helix incidents are attributed to the existing repositories (services) and t
 - AI tools: GitHub Copilot, Cursor, ChatGPT Enterprise, Claude Code.
 - Git and Jira data are derived from the same weekly PR and lead-time figures so all dashboards are consistent. Sprints are 2 weeks.
 - Sonar and Helix rows are seeded for every repository. Helix incidents are simulated per repo-week (rate by team skill and trend; failed deployments become change-caused incidents; severity mix and alert share vary by repo), and recent incidents are more likely to still be open.
+- Security findings are simulated per repository and tool from 26 weeks before the first week (Snyk on every repository with the highest volume, Semgrep on every repository, GHAS on ~70%); volume falls and fix speed rises with team skill and trend, and some findings are never fixed (older backlog). Fixes after the last complete week are left open.
 - Re-seeding drops and recreates all tables.
 
 ## 8a. DevLake sync
@@ -408,6 +429,8 @@ Every team × week and repo × week gets a row so series have no gaps. Missing o
 | T8 | jira | Numeric metrics; 0 < say/do ≤ 120; 12 flow weeks; issue mix order; ≥ 5 sprints; team scoping incl. `jiraProject`; team detail has git + jira + sonar + helix |
 | T9 | helix | Numeric metrics with 12-point series; user + alert = inflow; severities sum to inflow; resolved ≤ inflow; resolution rate formula; repo, team and monthly totals reconcile; team scoping; 400 on unknown team |
 | T10 | helix coverage | Every repository has Helix rows for its team; resolved ≤ inflow per row; sample DB without Helix rows is re-seeded |
+| T11 | security | Three tools; numeric metrics with 13-point series; SLA buckets sum to raised; breaches and backlog formulas; tool, team and repo totals reconcile; trend matches open counts; team scoping; 400 on unknown team; team detail has security |
+| T12 | security coverage | Every repository has findings for its team; no fix dates after the last complete week; sample DB without findings is re-seeded |
 
 `server/test/auth.test.js` runs with `authEnabled: true` (admin, org_viewer and team_viewer for team 2):
 
@@ -435,7 +458,7 @@ Every team × week and repo × week gets a row so series have no gaps. Missing o
 | D4 | DORA | Engineers, lead time, deployments, failed deployments, recovery hours, new capability, AI = 0 |
 | D5 | jira | Created/resolved, cycle/lead days from changelog, WIP/blocked at week end, incidents excluded |
 | D6 | sprints | Only finished sprints; committed/added/completed/carried-over points |
-| D7 | API | `/meta` `source = devlake` + `syncedAt`, 0 snapshots; all dashboards 200 (Sonar and Helix empty); `/dxi` → 404 |
+| D7 | API | `/meta` `source = devlake` + `syncedAt`, 0 snapshots; all dashboards 200 (Sonar, Helix and Security tools empty); `/dxi` → 404 |
 
 The MySQL queries in `source.js` are not covered by automated tests.
 
@@ -477,5 +500,6 @@ Then add a row to the change log below and bump **Last updated**. Keep `README.m
 | 2026-12-16 | Apache DevLake sync: `npm run sync:devlake` (`server/src/devlake/*`, `sync-devlake-cli.js`, `mysql2` dependency) rebuilds data tables from DevLake; local stack `devlake/docker-compose.yml` + `npm run devlake:up/down`; new `data_source` table (triggers reseed of existing DBs), `resetSchema()`; `/api/meta` `source`; TopBar shows a Sample data / DevLake badge; env vars `DEVLAKE_DB_URL`, `DEVLAKE_PROJECTS`, `DEVLAKE_TEAMS_FILE`, `SYNC_WEEKS`; tests D1–D7. | 1, 2, 3, 4.2, 5.2, 6, 8a, 10, 11 |
 | 2026-12-16 | Downloadable PDF reports: new `/reports` page (nav section Reports, team selector in top bar) with full/section/per-metric downloads using current filters; client-side generation with lazily loaded `jspdf` (`report.ts`, `reportPdf.ts`); cover summary, KPI boxes, trend and team charts; no API changes. | 1, 2, 4.2, 4.4, 9, 10, 11 |
 | 2026-12-18 | Sonar metrics: new `sonar_weekly` table (triggers reseed), seeded per repository; `GET /api/sonar`; `sonar` in `/api/teams/:id`; page `/dashboard/sonar` under Data sources; Sonar section in Team detail and reports; `rating` format kind (A–E). DevLake sync leaves `sonar_weekly` empty (empty state). Sonar rows use the existing `repositories` and `teams`; `isSeeded()` also reseeds sample databases that have repositories but no Sonar rows. | 4.1, 4.4, 5.2, 6, 7.6 |
+| 2026-12-23 | Security tools (Snyk, Semgrep, GHAS vulnerability SLA, as in the Engineering Office holistic trend report): new `security_findings` table (triggers reseed), seeded per existing repository/team; `GET /api/security`; `security` in `/api/teams/:id`; page `/dashboard/security` under Data sources; Security tools section in Team detail and reports; `isSeeded()` reseeds sample DBs without findings. DevLake sync leaves it empty (empty state). Tests T11–T12. | 4.2, 4.4, 5.2, 6, 7.8, 8, 10 |
 | 2026-12-23 | Helix metrics (BMC Helix incidents, as in the Engineering Office holistic trend report): new `helix_weekly` table (triggers reseed), seeded per existing repository/team; `GET /api/helix`; `helix` in `/api/teams/:id`; page `/dashboard/helix` under Data sources; Helix section in Team detail and reports; `isSeeded()` reseeds sample DBs without Helix rows. DevLake sync leaves `helix_weekly` empty (empty state). Tests T9–T10. | 4.2, 4.4, 5.2, 6, 7.7, 8, 10 |
 | 2026-12-18 | CSV report downloads: every PDF download on `/reports` (full, section, metric) has a CSV alternative generated client-side by `reportCsv.ts`; `reportFileName()` takes an extension; no API changes. | 2, 4.2, 4.4 |

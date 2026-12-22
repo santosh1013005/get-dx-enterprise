@@ -93,6 +93,27 @@ export const HELIX_METRICS: Record<string, MetricDef & { color: string }> = {
   mttrHours: { label: 'MTTR (all)', kind: 'hours', better: 'down', color: '#6366f1', help: 'Mean time to restore across all resolved incidents.' },
 };
 
+export const SECURITY_METRICS: Record<string, MetricDef & { color: string }> = {
+  openCritical: { label: 'Open critical', kind: 'int', better: 'down', color: '#e11d48', help: 'Critical findings still open at the end of the period.' },
+  openHigh: { label: 'Open high', kind: 'int', better: 'down', color: '#f97316', help: 'High findings still open at the end of the period.' },
+  criticalRaised: { label: 'Critical raised', kind: 'int', better: 'down', color: '#be123c', help: 'Critical findings raised during the period.' },
+  critical0to3: { label: 'C: 0-3 days', kind: 'int', better: 'up', color: '#10b981', help: 'Critical findings raised in the period that were fixed, or have been open, for 0-3 days (within SLA).' },
+  critical4to7: { label: 'C: 4-7 days', kind: 'int', better: 'down', color: '#f59e0b', help: 'Critical findings raised in the period that took, or have been open, 4-7 days.' },
+  criticalOver7: { label: 'C: >7 days', kind: 'int', better: 'down', color: '#e11d48', help: 'Critical findings raised in the period that took, or have been open, more than 7 days (SLA breach).' },
+  criticalPrevBacklog: { label: 'C: previous-period backlog', kind: 'int', better: 'down', color: '#9f1239', help: 'Critical findings raised in the previous period that are still open.' },
+  criticalOldBacklog: { label: 'C: older backlog', kind: 'int', better: 'down', color: '#881337', help: 'Critical findings raised before the previous period that are still open.' },
+  highRaised: { label: 'High raised', kind: 'int', better: 'down', color: '#ea580c', help: 'High findings raised during the period.' },
+  high0to10: { label: 'H: 0-10 days', kind: 'int', better: 'up', color: '#22c55e', help: 'High findings raised in the period that were fixed, or have been open, for 0-10 days (within SLA).' },
+  high11to15: { label: 'H: 11-15 days', kind: 'int', better: 'down', color: '#f59e0b', help: 'High findings raised in the period that took, or have been open, 11-15 days.' },
+  highOver15: { label: 'H: >15 days', kind: 'int', better: 'down', color: '#f97316', help: 'High findings raised in the period that took, or have been open, more than 15 days (SLA breach).' },
+  highPrevBacklog: { label: 'H: previous-period backlog', kind: 'int', better: 'down', color: '#c2410c', help: 'High findings raised in the previous period that are still open.' },
+  highOldBacklog: { label: 'H: older backlog', kind: 'int', better: 'down', color: '#9a3412', help: 'High findings raised before the previous period that are still open.' },
+  slaCompliance: { label: 'SLA compliance', kind: 'percent', better: 'up', color: '#10b981', help: '% of critical/high findings raised in the period handled within target (critical ≤ 3 days, high ≤ 10 days).' },
+  slaBreaches: { label: 'SLA breaches', kind: 'int', better: 'down', color: '#e11d48', help: 'Findings raised in the period older than the SLA (critical > 7 days, high > 15 days).' },
+  backlog: { label: 'Backlog', kind: 'int', better: 'down', color: '#64748b', help: 'Critical and high findings raised before the period that are still open.' },
+  meanDaysToFix: { label: 'Mean time to fix', kind: 'days', better: 'down', color: '#6366f1', help: 'Mean days from detection to fix for findings raised and fixed in the period.' },
+};
+
 export const CORE4 = [
   {
     key: 'speed',

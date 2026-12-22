@@ -336,6 +336,63 @@ function seedHelix(db, teams, records, totalWeeks, rand) {
   }
 }
 
+/**
+ * Security tool profiles: weekly [critical, high] finding rates for an average repository, mean days to fix at team skill 1,
+ * a multiplier on the chance a finding is never fixed, the share of repositories the tool is enabled on, and language factors.
+ */
+const SECURITY_TOOL_PROFILES = {
+  snyk: { rate: [0.18, 0.9], fixDays: [4, 12], neverFix: 1.4, coverage: 1, langs: { TypeScript: 1.3, Java: 1.3, Kotlin: 1.1, Python: 1.2, Go: 0.7, Swift: 0.5, SQL: 0.15, HCL: 0.2 } },
+  semgrep: { rate: [0.03, 0.3], fixDays: [3, 9], neverFix: 1, coverage: 1, langs: { HCL: 0.8, SQL: 0.4 } },
+  ghas: { rate: [0.01, 0.12], fixDays: [2, 7], neverFix: 0.6, coverage: 0.7, langs: { HCL: 0.3, SQL: 0.2 } },
+};
+const SECURITY_HISTORY_WEEKS = 26;
+
+/**
+ * Critical/high findings from Snyk, Semgrep and GitHub Advanced Security per existing repository. Volume falls with team
+ * skill and trend; time to fix grows as skill falls and some findings are never fixed, building older backlogs. History
+ * starts SECURITY_HISTORY_WEEKS before the first week; findings fixed after the last complete week are still open.
+ */
+function seedSecurity(db, teams, weekList, rand) {
+  const ins = db.prepare('INSERT INTO security_findings (repo_id, team_id, tool, severity, opened_on, fixed_on) VALUES (?, ?, ?, ?, ?, ?)');
+  const repoRows = db.prepare('SELECT id, team_id AS teamId, language FROM repositories ORDER BY id').all();
+  const teamById = new Map(teams.map((t) => [t.id, t]));
+  const first = Date.parse(`${weekList[0]}T00:00:00Z`);
+  const asOf = Date.parse(`${weekList.at(-1)}T00:00:00Z`) + 6 * DAY;
+  const poisson = (lambda) => {
+    const l = Math.exp(-lambda);
+    let k = 0;
+    for (let prod = rand(); prod > l; prod *= rand()) k++;
+    return k;
+  };
+
+  for (const repo of repoRows) {
+    const team = teamById.get(repo.teamId);
+    const s = team.skill;
+    for (const [tool, prof] of Object.entries(SECURITY_TOOL_PROFILES)) {
+      if (rand() > prof.coverage) continue;
+      const repoFactor = (0.3 + rand() * 1.4) * (prof.langs[repo.language] ?? 1) * clamp(1.6 - s, 0.35, 1);
+      for (let i = -SECURITY_HISTORY_WEEKS; i < weekList.length; i++) {
+        const p = Math.max(0, i) / Math.max(1, weekList.length - 1);
+        const weekStart = first + i * 7 * DAY;
+        ['critical', 'high'].forEach((severity, si) => {
+          const n = poisson(prof.rate[si] * repoFactor * (1 - 0.3 * p * team.trend));
+          for (let k = 0; k < n; k++) {
+            const opened = weekStart + Math.floor(rand() * 7) * DAY;
+            if (opened > asOf) continue;
+            const neverChance = clamp((si ? 0.32 : 0.12) * (1.5 - s) * prof.neverFix, 0.01, 0.5);
+            let fixed = null;
+            if (rand() >= neverChance) {
+              const days = Math.round((prof.fixDays[si] / s ** 2) * (1 - 0.25 * p * team.trend) * -Math.log(1 - rand() * 0.98));
+              if (opened + days * DAY <= asOf) fixed = isoDate(new Date(opened + days * DAY));
+            }
+            ins.run(repo.id, repo.teamId, tool, severity, isoDate(new Date(opened)), fixed);
+          }
+        });
+      }
+    }
+  }
+}
+
 export function insertDrivers(db) {
   const insDriver = db.prepare('INSERT INTO drivers (key, name, category, description, p50, p75, p90, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
   DRIVERS.forEach((d, i) => insDriver.run(...d, i));
@@ -451,6 +508,7 @@ export function seed(db, { weeks = 52, now = new Date(), seedValue = 20261215 } 
     seedGitAndJira(db, teams, records, mulberry32(seedValue + 1));
     seedSonar(db, teams, weekDates.map(isoDate), mulberry32(seedValue + 2));
     seedHelix(db, teams, records, weeks, mulberry32(seedValue + 3));
+    seedSecurity(db, teams, weekDates.map(isoDate), mulberry32(seedValue + 4));
 
     db.exec('COMMIT');
   } catch (err) {

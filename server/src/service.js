@@ -235,6 +235,61 @@ export const HELIX_KEYS = [
   'highSeverity', 'criticalSeverity', 'resolutionRate', 'changeCausedFailures', 'mttrSev1', 'mttrSev2', 'mttrSev3', 'mttrSev4', 'mttrHours',
 ];
 
+export const SECURITY_TOOLS = [
+  { key: 'snyk', name: 'Snyk', description: 'Open-source dependency and container vulnerabilities (SCA)' },
+  { key: 'semgrep', name: 'Semgrep', description: 'Static analysis of first-party code (SAST)' },
+  { key: 'ghas', name: 'GHAS', description: 'GitHub Advanced Security: code scanning, secret scanning and Dependabot' },
+];
+/** Vulnerability SLA age buckets in days: [within target, warning]; anything older is a breach. */
+const SLA_DAYS = { critical: [3, 7], high: [10, 15] };
+const dayNum = (iso) => Date.parse(`${iso}T00:00:00Z`) / 86_400_000;
+
+/**
+ * Vulnerability SLA stats for findings, evaluated at `end`. Findings raised in [start, end] are bucketed by age
+ * (days to fix, or days open so far); open findings raised before `start` are the previous-period backlog when
+ * raised on/after `prevStart`, otherwise the older backlog. Returns null when there are no findings at all.
+ */
+function securityStats(rows, start, end, prevStart) {
+  if (!rows.length) return null;
+  const s = {
+    openCritical: 0, openHigh: 0, criticalRaised: 0, critical0to3: 0, critical4to7: 0, criticalOver7: 0, criticalPrevBacklog: 0, criticalOldBacklog: 0,
+    highRaised: 0, high0to10: 0, high11to15: 0, highOver15: 0, highPrevBacklog: 0, highOldBacklog: 0,
+  };
+  let fixed = 0, fixDays = 0;
+  for (const r of rows) {
+    if (r.opened_on > end) continue;
+    const open = !r.fixed_on || r.fixed_on > end;
+    const crit = r.severity === 'critical';
+    if (open) s[crit ? 'openCritical' : 'openHigh']++;
+    if (r.opened_on >= start) {
+      const age = dayNum(open ? end : r.fixed_on) - dayNum(r.opened_on);
+      const [target, warn] = SLA_DAYS[r.severity];
+      const bucket = age <= target ? 0 : age <= warn ? 1 : 2;
+      s[crit ? 'criticalRaised' : 'highRaised']++;
+      s[(crit ? ['critical0to3', 'critical4to7', 'criticalOver7'] : ['high0to10', 'high11to15', 'highOver15'])[bucket]]++;
+      if (!open) {
+        fixed++;
+        fixDays += age;
+      }
+    } else if (open) {
+      s[`${crit ? 'critical' : 'high'}${r.opened_on >= prevStart ? 'Prev' : 'Old'}Backlog`]++;
+    }
+  }
+  const raised = s.criticalRaised + s.highRaised;
+  return {
+    ...s,
+    slaCompliance: raised ? ((s.critical0to3 + s.high0to10) / raised) * 100 : null,
+    slaBreaches: s.criticalOver7 + s.highOver15,
+    backlog: s.criticalPrevBacklog + s.criticalOldBacklog + s.highPrevBacklog + s.highOldBacklog,
+    meanDaysToFix: fixed ? fixDays / fixed : null,
+  };
+}
+
+export const SECURITY_KEYS = [
+  'openCritical', 'openHigh', 'criticalRaised', 'critical0to3', 'critical4to7', 'criticalOver7', 'criticalPrevBacklog', 'criticalOldBacklog',
+  'highRaised', 'high0to10', 'high11to15', 'highOver15', 'highPrevBacklog', 'highOldBacklog', 'slaCompliance', 'slaBreaches', 'backlog', 'meanDaysToFix',
+];
+
 function sprintAggregate(sprints) {
   if (!sprints.length) return null;
   let committed = 0, added = 0, completed = 0, carried = 0;
@@ -315,6 +370,9 @@ export function createService(db) {
   const jiraQ = rangeQuery('jira_weekly');
   const sonarQ = rangeQuery('sonar_weekly');
   const helixQ = rangeQuery('helix_weekly');
+  const SECURITY_SQL = 'SELECT repo_id, team_id, tool, severity, opened_on, fixed_on FROM security_findings WHERE opened_on <= ? AND (fixed_on IS NULL OR fixed_on >= ?)';
+  const securityAll = db.prepare(SECURITY_SQL);
+  const securityTeam = db.prepare(`${SECURITY_SQL} AND ${TEAMS_IN}`);
   const sprintAll = db.prepare('SELECT * FROM jira_sprints WHERE start_date >= ? AND end_date <= ? ORDER BY start_date');
   const sprintTeam = db.prepare(`SELECT * FROM jira_sprints WHERE start_date >= ? AND end_date <= ? AND ${TEAMS_IN} ORDER BY start_date`);
   const repositories = db
@@ -788,6 +846,58 @@ export function createService(db) {
     };
   }
 
+  /**
+   * Vulnerability SLA for Snyk, Semgrep and GHAS findings, evaluated at the end of the window (compared with the end of
+   * the previous window). The backlog boundary is the start of the previous window, so a quarter-long period matches the
+   * "Qn backlog / old backlog" columns of the Engineering Office report.
+   */
+  function security(weeks, teamId = null) {
+    const { cur, prev } = windows(weeks);
+    if (!cur.length) return { period: period(cur), asOf: null, tools: SECURITY_TOOLS, metrics: metricSet(SECURITY_KEYS, null, null, []), trend: [], repos: [], teams: [] };
+    const start = cur[0];
+    const end = addDays(cur.at(-1), 6);
+    const prevStart = prev[0] ?? start;
+    const ppStart = prev.length ? addDays(prev[0], -7 * prev.length) : prevStart;
+    const ids = teamsJson(teamId);
+    const rows = ids ? securityTeam.all(end, ppStart, ids) : securityAll.all(end, ppStart);
+
+    const current = (list) => securityStats(list, start, end, prevStart);
+    const previous = (list) => (prev.length ? securityStats(list, prevStart, addDays(start, -1), ppStart) : null);
+    const byTool = (list) => Object.fromEntries(SECURITY_TOOLS.map((t) => [t.key, current(list.filter((r) => r.tool === t.key))]));
+    const series = cur.map((w) => ({ week: w, ...securityStats(rows, w, addDays(w, 6), addDays(w, -7)) }));
+    const repoIds = new Set(rows.map((r) => r.repo_id));
+
+    return {
+      period: period(cur),
+      asOf: end,
+      tools: SECURITY_TOOLS.map((t) => {
+        const list = rows.filter((r) => r.tool === t.key);
+        return { ...t, current: current(list), previous: previous(list) };
+      }),
+      metrics: metricSet(SECURITY_KEYS, current(rows), previous(rows), series),
+      trend: cur.map((w) => {
+        const weekEnd = addDays(w, 6);
+        const open = (r) => r.opened_on <= weekEnd && (!r.fixed_on || r.fixed_on > weekEnd);
+        return {
+          week: w,
+          ...Object.fromEntries(SECURITY_TOOLS.map((t) => [t.key, rows.filter((r) => r.tool === t.key && open(r)).length])),
+          critical: rows.filter((r) => r.severity === 'critical' && open(r)).length,
+        };
+      }),
+      repos: repositories
+        .filter((r) => repoIds.has(r.id))
+        .map((r) => {
+          const list = rows.filter((f) => f.repo_id === r.id);
+          return { ...r, ...current(list), tools: byTool(list) };
+        })
+        .sort((x, y) => y.openCritical - x.openCritical || y.openHigh - x.openHigh),
+      teams: teamsIn(teamId).map((t) => {
+        const list = rows.filter((r) => r.team_id === t.id);
+        return { id: t.id, name: t.name, group: t.group, ...current(list), tools: byTool(list) };
+      }),
+    };
+  }
+
   function teamDetail(teamId, weeks) {
     const team = teamById.get(teamId);
     if (!team) return null;
@@ -799,6 +909,7 @@ export function createService(db) {
       jira: jira(weeks, teamId).metrics,
       sonar: sonar(weeks, teamId).metrics,
       helix: helix(weeks, teamId).metrics,
+      security: security(weeks, teamId).metrics,
     };
   }
 
@@ -817,5 +928,6 @@ export function createService(db) {
     jira,
     sonar,
     helix,
+    security,
   };
 }
