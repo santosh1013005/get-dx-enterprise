@@ -141,8 +141,8 @@ function seedGitAndJira(db, teams, records, rand) {
   const insRepo = db.prepare('INSERT INTO repositories (name, team_id, language) VALUES (?, ?, ?)');
   const insGit = db.prepare(`INSERT INTO git_weekly
     (repo_id, team_id, week_start, commits, prs_opened, prs_merged, lines_added, lines_deleted, large_prs, unreviewed_prs,
-     review_comments, coding_hours, pickup_hours, review_hours, deploy_hours)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+     review_comments, reviews, coding_hours, pickup_hours, review_hours, deploy_hours)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   const insJira = db.prepare(`INSERT INTO jira_weekly
     (team_id, week_start, issues_created, issues_resolved, stories_resolved, tasks_resolved, bugs_resolved, bugs_created,
      story_points_completed, cycle_time_days, lead_time_days, wip, blocked)
@@ -178,11 +178,12 @@ function seedGitAndJira(db, teams, records, rand) {
       const large = Math.round(merged * clamp((size - 120) / 700 + jitter(0.04), 0.01, 0.7));
       const unreviewed = Math.round(merged * clamp(0.13 - 0.09 * s + jitter(0.03), 0, 0.35));
       const comments = Math.round(merged * (1.5 + 1.8 * s) * noise(0.25));
+      const reviews = Math.round((merged - unreviewed) * (1.1 + 0.6 * s) * noise(0.2));
       const parts = [0.38 * noise(0.1), (0.18 + 0.25 * (1.2 - s)) * noise(0.15), (0.22 + 0.1 * (1.2 - s)) * noise(0.15), 0.12 * noise(0.2)];
       const sum = parts.reduce((a, b) => a + b, 0);
       const repoLead = lead * noise(0.15);
       const [coding, pickup, review, deploy] = parts.map((x) => (merged ? round1((repoLead * x) / sum) : 0));
-      insGit.run(repo.id, team.id, week, commits, opened, merged, Math.round(lines * 0.68), Math.round(lines * 0.32), large, unreviewed, comments, coding, pickup, review, deploy);
+      insGit.run(repo.id, team.id, week, commits, opened, merged, Math.round(lines * 0.68), Math.round(lines * 0.32), large, unreviewed, comments, reviews, coding, pickup, review, deploy);
     });
 
     const stories = Math.round(prs * 0.32 * noise(0.15));

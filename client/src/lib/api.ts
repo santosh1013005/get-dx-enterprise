@@ -153,10 +153,9 @@ export interface GitStats {
   commits: number;
   prsPerWeek: number;
   commitsPerWeek: number;
-  commitsPerEngineer: number | null;
+  prThroughput: number | null;
   avgPrSize: number | null;
-  largePrPct: number | null;
-  unreviewedPct: number | null;
+  reviewsPerPr: number | null;
   reviewCommentsPerPr: number | null;
   codingHours: number | null;
   pickupHours: number | null;

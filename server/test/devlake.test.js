@@ -21,8 +21,8 @@ const raw = {
   repos: [{ id: 'r1', name: 'org/alpha-api', language: 'TypeScript' }, { id: 'r2', name: 'org/beta-web', language: null }],
   boards: [{ id: 'b1', name: 'Alpha board' }],
   pullRequests: [
-    { id: 'p1', repoId: 'r1', authorId: 'u1', createdDate: '2026-12-07 09:00:00', mergedDate: '2026-12-08 09:00:00', additions: 600, deletions: 10, reviewComments: 0 },
-    { id: 'p2', repoId: 'r1', authorId: 'u2', createdDate: '2026-12-08 09:00:00', mergedDate: '2026-12-09 09:00:00', additions: 10, deletions: 5, reviewComments: 3 },
+    { id: 'p1', repoId: 'r1', authorId: 'u1', createdDate: '2026-12-07 09:00:00', mergedDate: '2026-12-08 09:00:00',     additions: 600, deletions: 10, reviewComments: 0, reviews: 0 },
+        { id: 'p2', repoId: 'r1', authorId: 'u2', createdDate: '2026-12-08 09:00:00', mergedDate: '2026-12-09 09:00:00', additions: 10, deletions: 5, reviewComments: 3, reviews: 2 },
     { id: 'p3', repoId: 'r2', authorId: 'u3', createdDate: '2026-11-30 09:00:00', mergedDate: '2026-12-01 09:00:00', additions: 1, deletions: 1, reviewComments: 1 },
     { id: 'old', repoId: 'r1', authorId: 'u9', createdDate: '2025-01-01 09:00:00', mergedDate: '2025-01-02 09:00:00', additions: 1, deletions: 1, reviewComments: 1 },
   ],
@@ -80,7 +80,7 @@ test('git weekly metrics come from PRs and DevLake stage times', () => {
   assert.deepEqual(
     { ...g, repo_id: undefined, team_id: undefined, week_start: undefined },
     { repo_id: undefined, team_id: undefined, week_start: undefined, commits: 7, prs_opened: 2, prs_merged: 2, lines_added: 610, lines_deleted: 15,
-      large_prs: 1, unreviewed_prs: 1, review_comments: 3, coding_hours: 1.5, pickup_hours: 1, review_hours: 2, deploy_hours: 2 },
+      large_prs: 1, unreviewed_prs: 1, review_comments: 3, reviews: 2, coding_hours: 1.5, pickup_hours: 1, review_hours: 2, deploy_hours: 2 },
   );
 });
 

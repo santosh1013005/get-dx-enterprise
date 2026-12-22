@@ -87,10 +87,11 @@ test('git endpoint returns PR cycle breakdown, repos and teams', async () => {
   const { body } = await get('/git?weeks=12');
   assert.equal(body.period.weeks, 12);
   const m = body.metrics;
-  for (const key of ['cycleTimeHours', 'pickupHours', 'avgPrSize', 'prsPerWeek', 'commitsPerEngineer', 'unreviewedPct']) {
+  for (const key of ['cycleTimeHours', 'pickupHours', 'avgPrSize',   'prsPerWeek', 'prThroughput', 'reviewsPerPr']) {
     assert.equal(typeof m[key].value, 'number', key);
     assert.equal(typeof m[key].previous, 'number', key);
   }
+    for (const key of ['commitsPerEngineer', 'unreviewedPct', 'largePrPct']) assert.equal(m[key], undefined, key);
   const parts = m.codingHours.value + m.pickupHours.value + m.reviewHours.value + m.deployHours.value;
   assert.ok(Math.abs(parts - m.cycleTimeHours.value) < 1e-6);
   assert.equal(body.cycleBreakdown.length, 12);

@@ -72,16 +72,15 @@ function groupByWeek(rows) {
 
 function gitAggregate(rows, weekCount, engineerWeeks) {
   if (!rows.length || !weekCount) return null;
-  let prs = 0, opened = 0, commits = 0, lines = 0, large = 0, unreviewed = 0, comments = 0;
+  let prs = 0, opened = 0, commits = 0, lines = 0, comments = 0, reviews = 0;
   let coding = 0, pickup = 0, review = 0, deploy = 0;
   for (const r of rows) {
     prs += r.prs_merged;
     opened += r.prs_opened;
     commits += r.commits;
     lines += r.lines_added + r.lines_deleted;
-    large += r.large_prs;
-    unreviewed += r.unreviewed_prs;
     comments += r.review_comments;
+    reviews += r.reviews;
     coding += r.coding_hours * r.prs_merged;
     pickup += r.pickup_hours * r.prs_merged;
     review += r.review_hours * r.prs_merged;
@@ -94,10 +93,10 @@ function gitAggregate(rows, weekCount, engineerWeeks) {
     commits,
     prsPerWeek: prs / weekCount,
     commitsPerWeek: commits / weekCount,
-    commitsPerEngineer: engineerWeeks ? commits / engineerWeeks : null,
+    // Merged PRs over the period divided by the average number of contributing engineers in it
+    prThroughput: engineerWeeks ? prs / (engineerWeeks / weekCount) : null,
     avgPrSize: perPr(lines),
-    largePrPct: prs ? (large / prs) * 100 : null,
-    unreviewedPct: prs ? (unreviewed / prs) * 100 : null,
+    reviewsPerPr: perPr(reviews),
     reviewCommentsPerPr: perPr(comments),
     codingHours: perPr(coding),
     pickupHours: perPr(pickup),
@@ -545,7 +544,7 @@ export function createService(db) {
     return {
       period: period(cur),
       metrics: metricSet(
-        ['cycleTimeHours', 'codingHours', 'pickupHours', 'reviewHours', 'deployHours', 'avgPrSize', 'prsPerWeek', 'commitsPerWeek', 'commitsPerEngineer', 'reviewCommentsPerPr', 'unreviewedPct', 'largePrPct'],
+        ['cycleTimeHours', 'codingHours', 'pickupHours', 'reviewHours', 'deployHours', 'avgPrSize', 'prsPerWeek', 'commitsPerWeek', 'prThroughput', 'reviewsPerPr', 'reviewCommentsPerPr'],
         a,
         b,
         series,

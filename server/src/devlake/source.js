@@ -48,12 +48,19 @@ export async function readDevLake(url, { since, projects: only = [] } = {}) {
     const comments = has('pull_request_comments')
       ? '(SELECT COUNT(*) FROM pull_request_comments c WHERE c.pull_request_id = pr.id AND (c.account_id IS NULL OR c.account_id <> pr.author_id))'
       : '0';
+    const reviews = has('pull_request_comments', 'review_id')
+      ? "(SELECT COUNT(DISTINCT c.review_id) FROM pull_request_comments c WHERE c.pull_request_id = pr.id AND c.review_id IS NOT NULL AND c.review_id <> '' AND (c.account_id IS NULL OR c.account_id <> pr.author_id))"
+      : '0';
+    if (has('pull_request_comments') && !has('pull_request_comments', 'review_id')) {
+      warnings.push('DevLake column "pull_request_comments.review_id" not found; reviews per PR will be empty.');
+    }
     const pullRequests = await q(
       `SELECT pr.id, pr.base_repo_id AS repoId, pr.author_id AS authorId, pr.author_name AS authorName,
          pr.created_date AS createdDate, pr.merged_date AS mergedDate,
          ${has('pull_requests', 'additions') ? 'pr.additions' : '0'} AS additions,
          ${has('pull_requests', 'deletions') ? 'pr.deletions' : '0'} AS deletions,
-         ${comments} AS reviewComments
+         ${comments} AS reviewComments,
+         ${reviews} AS reviews
        FROM pull_requests pr
        WHERE pr.base_repo_id IN (?) AND (pr.created_date >= ? OR pr.merged_date >= ?)`,
       [repoIds, sinceTs, sinceTs],

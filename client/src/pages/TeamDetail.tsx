@@ -80,7 +80,7 @@ export default function TeamDetail() {
             Git metrics →
           </Link>
         </div>
-        <MetricCards defs={GIT_METRICS} metrics={data.git} keys={['cycleTimeHours', 'pickupHours', 'avgPrSize', 'unreviewedPct']} />
+        <MetricCards defs={GIT_METRICS} metrics={data.git} keys={['cycleTimeHours', 'pickupHours', 'avgPrSize', 'reviewsPerPr']} />
       </section>
 
       <section>

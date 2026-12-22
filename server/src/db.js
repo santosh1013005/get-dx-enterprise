@@ -36,6 +36,7 @@ CREATE TABLE git_weekly (
   large_prs INTEGER NOT NULL,
   unreviewed_prs INTEGER NOT NULL,
   review_comments INTEGER NOT NULL,
+  reviews INTEGER NOT NULL,
   coding_hours REAL NOT NULL,
   pickup_hours REAL NOT NULL,
   review_hours REAL NOT NULL,
@@ -207,8 +208,15 @@ export function openDb(file = DB_PATH) {
   return db;
 }
 
-/** True only when every current table exists, so older databases are re-seeded after schema changes. */
+/** Columns added after the initial schema; databases missing any of them are re-seeded. */
+const REQUIRED_COLUMNS = { git_weekly: ['reviews'] };
+
+/** True only when every current table (and required column) exists, so older databases are re-seeded after schema changes. */
 export function isSeeded(db) {
   const existing = new Set(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((r) => r.name));
-  return TABLES.every((t) => existing.has(t));
+  if (!TABLES.every((t) => existing.has(t))) return false;
+  return Object.entries(REQUIRED_COLUMNS).every(([table, cols]) => {
+    const have = new Set(db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name));
+    return cols.every((c) => have.has(c));
+  });
 }

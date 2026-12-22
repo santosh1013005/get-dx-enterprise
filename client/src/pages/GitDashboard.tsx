@@ -11,12 +11,12 @@ import { Card, ErrorState, Loading, PageHeader } from '../components/ui';
 const STAGES = [
   { key: 'coding', label: 'Coding', color: GIT_METRICS.codingHours.color },
   { key: 'pickup', label: 'Pickup', color: GIT_METRICS.pickupHours.color },
-  { key: 'review', label: 'Review', color: GIT_METRICS.reviewHours.color },
+  { key: 'review', label: 'Review', color: '#0ea5e9' },
   { key: 'deploy', label: 'Deploy', color: GIT_METRICS.deployHours.color },
 ] as const;
 
-const TEAM_COLUMNS = ['cycleTimeHours', 'pickupHours', 'reviewHours', 'avgPrSize', 'prsPerWeek', 'commitsPerEngineer', 'unreviewedPct', 'largePrPct'] as const;
-const REPO_COLUMNS = ['prsPerWeek', 'cycleTimeHours', 'avgPrSize', 'reviewCommentsPerPr', 'unreviewedPct'] as const;
+const TEAM_COLUMNS = ['cycleTimeHours', 'pickupHours', 'avgPrSize', 'prsPerWeek', 'prThroughput', 'reviewsPerPr'] as const;
+const REPO_COLUMNS = ['prsPerWeek', 'cycleTimeHours', 'avgPrSize', 'reviewCommentsPerPr', 'reviewsPerPr'] as const;
 
 const weekLabel = (w: unknown) => `Week of ${fmtDate(String(w), { day: 'numeric', month: 'short', year: 'numeric' })}`;
 
@@ -106,7 +106,7 @@ export default function GitDashboard() {
       <MetricCards
         defs={GIT_METRICS}
         metrics={data.metrics}
-        keys={['cycleTimeHours', 'pickupHours', 'reviewHours', 'avgPrSize', 'prsPerWeek', 'commitsPerEngineer', 'unreviewedPct', 'largePrPct']}
+        keys={['cycleTimeHours', 'pickupHours', 'avgPrSize', 'prsPerWeek', 'prThroughput', 'reviewsPerPr']}
       />
 
       <div className="grid gap-4 xl:grid-cols-2">

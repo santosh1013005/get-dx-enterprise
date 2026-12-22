@@ -114,7 +114,7 @@ export function transform(raw, { weekList, now = new Date(), teamConfig = {} }) 
   const git = (repoId, week) => {
     const k = key(repoId, week);
     if (!gitAcc.has(k)) {
-      gitAcc.set(k, { commits: 0, opened: 0, merged: 0, added: 0, deleted: 0, large: 0, unreviewed: 0, comments: 0, coding: 0, pickup: 0, review: 0, deploy: 0 });
+      gitAcc.set(k, { commits: 0, opened: 0, merged: 0, added: 0, deleted: 0, large: 0, unreviewed: 0, comments: 0, reviews: 0, coding: 0, pickup: 0, review: 0, deploy: 0 });
     }
     return gitAcc.get(k);
   };
@@ -169,6 +169,7 @@ export function transform(raw, { weekList, now = new Date(), teamConfig = {} }) 
     if (additions + deletions > LARGE_PR_LINES) g.large++;
     if (comments === 0) g.unreviewed++;
     g.comments += comments;
+    g.reviews += Number(pr.reviews) || 0;
 
     const m = metricsByProjectPr.get(key(team.projectName, pr.id)) ?? metricsByPr.get(pr.id);
     const stages = m ? [hours(m.coding), hours(m.pickup), hours(m.review), hours(m.deploy)] : [0, 0, 0, 0];
@@ -329,7 +330,7 @@ export function transform(raw, { weekList, now = new Date(), teamConfig = {} }) 
       const g = git(r.id, week);
       gitWeekly.push({
         repo_id: r.id, team_id: r.team_id, week_start: week, commits: g.commits, prs_opened: g.opened, prs_merged: g.merged,
-        lines_added: g.added, lines_deleted: g.deleted, large_prs: g.large, unreviewed_prs: g.unreviewed, review_comments: g.comments,
+        lines_added: g.added, lines_deleted: g.deleted, large_prs: g.large, unreviewed_prs: g.unreviewed, review_comments: g.comments, reviews: g.reviews,
         coding_hours: round1(avg(g.coding, g.merged)), pickup_hours: round1(avg(g.pickup, g.merged)),
         review_hours: round1(avg(g.review, g.merged)), deploy_hours: round1(avg(g.deploy, g.merged)),
       });

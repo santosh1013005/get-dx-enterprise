@@ -116,8 +116,8 @@ Key modules:
 | `/dashboard/dora`  | DORA metrics        | 4 DORA metrics with Elite/High/Medium/Low tiers, weekly series, per-team tier table |
 | `/dashboard/dxi`   | Developer experience | Snapshot selector; DXI vs benchmarks; 14 drivers grouped by Flow state / Feedback loops / Cognitive load; outcome scores; benchmark bars; comments per driver; ROI estimate; team × driver heatmap |
 | `/dashboard/ai`    | AI impact           | Adoption, weekly active users by tool, time saved, hours/user/week, tool summary, adoption-vs-throughput scatter |
-| `/dashboard/git`   | Git metrics         | PR cycle time split into coding/pickup/review/deploy; PR size; throughput; commits per engineer; review depth; unreviewed PRs; large PRs; weekly activity; team and repository tables |
-| `/dashboard/jira`  | Jira metrics        | Issues resolved; cycle/lead time; velocity; say/do; scope creep; carry-over; WIP; blocked; bug ratio; created-vs-resolved flow; work mix; sprint predictability; per-project team table |
+| `/dashboard/git`   | Git metrics         | PR cycle time split into coding/pickup/review/deploy; PR size; throughput; PR throughput; reviews per PR; review depth; weekly activity; team and repository tables |
+| `/dashboard/jira`  | Jira metrics        | Issues resolved; cycle/lead time; velocity; say/do; sprint volatility; carry-over; WIP; blocked; bug ratio; created-vs-resolved flow; work mix; sprint predictability; per-project team table |
 | `/teams`           | Teams               | Team cards |
 | `/teams/:id`       | Team detail         | Core 4, DXI, Git and Jira highlights, strengths and opportunities |
 | `/reports`         | Reports             | Download PDF or CSV reports for the current team and time range (§4.4) |
@@ -224,7 +224,7 @@ SQLite schema defined in `server/src/db.js` (`SCHEMA`). All child tables cascade
 | `repositories` | `id` | `name` (unique), `team_id`, `language` |
 | `weekly_metrics` | `(team_id, week_start)` | `engineers`, `prs_merged`, `deployments`, `failed_deployments`, `lead_time_hours`, `recovery_time_hours`, `new_capability_pct`, `ai_active_users` |
 | `ai_usage` | `(team_id, week_start, tool)` | `active_users`, `accepted_suggestions`, `time_saved_hours` |
-| `git_weekly` | `(repo_id, week_start)` | `team_id`, `commits`, `prs_opened`, `prs_merged`, `lines_added`, `lines_deleted`, `large_prs`, `unreviewed_prs`, `review_comments`, `coding_hours`, `pickup_hours`, `review_hours`, `deploy_hours` |
+| `git_weekly` | `(repo_id, week_start)` | `team_id`, `commits`, `prs_opened`, `prs_merged`, `lines_added`, `lines_deleted`, `large_prs`, `unreviewed_prs`, `review_comments`, `reviews`, `coding_hours`, `pickup_hours`, `review_hours`, `deploy_hours` |
 | `jira_weekly` | `(team_id, week_start)` | `issues_created`, `issues_resolved`, `stories_resolved`, `tasks_resolved`, `bugs_resolved`, `bugs_created`, `story_points_completed`, `cycle_time_days`, `lead_time_days`, `wip`, `blocked` |
 | `jira_sprints` | `id` | `team_id`, `name`, `start_date`, `end_date`, `committed_points`, `added_points`, `completed_points`, `carried_over_points` |
 | `drivers` | `key` | `name`, `category` (Flow state / Feedback loops / Cognitive load / Outcome), `description`, `p50`, `p75`, `p90`, `sort_order` |
@@ -294,10 +294,11 @@ Org-level deployment frequency = deploysPerWeek / number of teams / 7.
 | `cycleTimeHours` | coding + pickup + review + deploy (invariant: sum of stages equals cycle time) | ↓ |
 | `avgPrSize` | Σ(lines_added + lines_deleted) / Σ prs_merged | ↓ |
 | `prsPerWeek` / `commitsPerWeek` | Σ / W | ↑ |
-| `commitsPerEngineer` | Σ commits / Σ engineers (engineer-weeks from `weekly_metrics`) | ↑ |
+| `prThroughput` | Σ prs_merged / (Σ engineers / W) — merged PRs per contributing engineer over the period (engineer-weeks from `weekly_metrics`) | ↑ |
+| `reviewsPerPr` | Σ reviews / Σ prs_merged (submitted PR reviews) | ↑ |
 | `reviewCommentsPerPr` | Σ review_comments / Σ prs_merged | ↑ |
-| `unreviewedPct` | Σ unreviewed_prs / Σ prs_merged × 100 | ↓ |
-| `largePrPct` | Σ large_prs (> 500 changed lines) / Σ prs_merged × 100 | ↓ |
+
+`reviewHours` is used only for the cycle-time breakdown; it is not shown as a standalone metric.
 
 ### 7.5 Jira (from `jira_weekly`, `jira_sprints`)
 
@@ -311,7 +312,7 @@ Org-level deployment frequency = deploysPerWeek / number of teams / 7.
 | `bugRatio` | Σ bugs_resolved / Σ issues_resolved × 100 | ↓ |
 | `backlogGrowth` | Σ issues_created − Σ issues_resolved | ↓ |
 | `sayDo` | Σ completed / Σ committed × 100 | ↑ |
-| `scopeCreep` | Σ added / Σ committed × 100 | ↓ |
+| `scopeCreep` (label "Sprint volatility") | Σ added / Σ committed × 100 | ↓ |
 | `carryOverPct` | Σ carried_over / (Σ committed + Σ added) × 100 | ↓ |
 
 Sprints are included in a window when `start_date ≥ first week` and `end_date ≤ last week + 6 days`.
