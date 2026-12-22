@@ -8,7 +8,7 @@ import { DxiTrendChart, ThroughputChart } from '../components/Charts';
 import { BenchmarkBar } from '../components/BenchmarkBar';
 import { Card, Delta, ErrorState, Loading, PageHeader } from '../components/ui';
 import { MetricCards } from '../components/MetricCards';
-import { GIT_METRICS, JIRA_METRICS, SONAR_METRICS } from '../lib/metrics';
+import { GIT_METRICS, HELIX_METRICS, JIRA_METRICS, SONAR_METRICS } from '../lib/metrics';
 
 function DriverList({ drivers }: { drivers: DriverScore[] }) {
   return (
@@ -104,6 +104,18 @@ export default function TeamDetail() {
             </Link>
           </div>
           <MetricCards defs={SONAR_METRICS} metrics={data.sonar} keys={['qualityGatePassPct', 'coverage', 'bugs', 'vulnerabilities']} />
+        </section>
+      )}
+
+      {data.helix.inflowIncidents?.value != null && (
+        <section>
+          <div className="mb-2 flex items-baseline justify-between">
+            <h2 className="text-sm font-semibold text-slate-900">Helix</h2>
+            <Link to={`/dashboard/helix${query({ team: team.id })}`} className="text-xs font-medium text-indigo-600 hover:text-indigo-800">
+              Helix metrics →
+            </Link>
+          </div>
+          <MetricCards defs={HELIX_METRICS} metrics={data.helix} keys={['inflowIncidents', 'resolutionRate', 'criticalSeverity', 'mttrSev2']} />
         </section>
       )}
 

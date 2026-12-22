@@ -240,6 +240,36 @@ export interface SonarReport {
   teams: ({ id: number; name: string; group: string } & Partial<SonarStats>)[];
 }
 
+export interface HelixStats {
+  inflowIncidents: number;
+  inflowUser: number;
+  inflowAlert: number;
+  resolvedIncidents: number;
+  resolvedUser: number;
+  resolvedAlert: number;
+  lowSeverity: number;
+  mediumSeverity: number;
+  highSeverity: number;
+  criticalSeverity: number;
+  resolutionRate: number | null;
+  changeCausedFailures: number;
+  mttrSev1: number | null;
+  mttrSev2: number | null;
+  mttrSev3: number | null;
+  mttrSev4: number | null;
+  mttrHours: number | null;
+}
+
+export interface HelixReport {
+  period: Period;
+  metrics: Record<string, MetricValue>;
+  flow: { week: string; inflowUser: number; inflowAlert: number; resolved: number }[];
+  severity: { week: string; critical: number; high: number; medium: number; low: number }[];
+  months: string[];
+  repos: ({ id: number; name: string; language: string; teamId: number; teamName: string } & HelixStats)[];
+  teams: ({ id: number; name: string; group: string; monthly: Record<string, HelixStats | null> } & Partial<HelixStats>)[];
+}
+
 export interface TeamDetailResponse {
   team: Team;
   overview: Overview;
@@ -247,6 +277,7 @@ export interface TeamDetailResponse {
   git: Record<string, MetricValue>;
   jira: Record<string, MetricValue>;
   sonar: Record<string, MetricValue>;
+  helix: Record<string, MetricValue>;
 }
 
 export const UNAUTHORIZED_EVENT = 'dx:unauthorized';

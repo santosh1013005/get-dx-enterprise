@@ -258,6 +258,84 @@ function seedSonar(db, teams, weekList, rand) {
   }
 }
 
+// Helix severities: index 0 = sev1 (critical) ... 3 = sev4 (low). Base hours to restore for a team of skill 1.
+const HELIX_RESTORE_HOURS = [3, 20, 70, 150];
+const HELIX_OPEN_SHARE = [0, 0.02, 0.05, 0.12];
+
+/**
+ * Weekly BMC Helix incidents per existing repository (service). Incident volume falls with team skill and trend;
+ * each failed deployment in weekly_metrics raises one change-caused incident on one of the team's repositories.
+ * Resolved counts are cohort-based (incidents raised that week that are now resolved), so resolved <= inflow.
+ */
+function seedHelix(db, teams, records, totalWeeks, rand) {
+  const noise = (amp) => 1 + (rand() * 2 - 1) * amp;
+  const insHelix = db.prepare(`INSERT INTO helix_weekly
+    (repo_id, team_id, week_start, inflow_user, inflow_alert, inflow_sev1, inflow_sev2, inflow_sev3, inflow_sev4,
+     resolved_user, resolved_alert, resolved_sev1, resolved_sev2, resolved_sev3, resolved_sev4,
+     restore_hours_sev1, restore_hours_sev2, restore_hours_sev3, restore_hours_sev4, change_caused)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  const repoRows = db.prepare('SELECT id, team_id AS teamId, language FROM repositories ORDER BY id').all();
+  const profiles = new Map();
+  for (const team of teams) {
+    const list = repoRows
+      .filter((r) => r.teamId === team.id)
+      .map((r) => ({
+        id: r.id,
+        rate: (1.5 + rand() * 7) * clamp(1.45 - 0.5 * team.skill, 0.6, 1.2),
+        alertShare: clamp((['Go', 'HCL', 'Scala', 'SQL'].includes(r.language) ? 0.55 : 0.25) + (rand() * 2 - 1) * 0.2, 0.05, 0.9),
+      }));
+    profiles.set(team.id, list);
+  }
+  const poisson = (lambda) => {
+    const l = Math.exp(-lambda);
+    let k = 0;
+    for (let prod = rand(); prod > l; prod *= rand()) k++;
+    return k;
+  };
+
+  const weekIndex = new Map();
+  for (const rec of records) {
+    const { team, week, p, h, failed } = rec;
+    const s = team.skill;
+    const idx = weekIndex.get(team.id) ?? 0;
+    weekIndex.set(team.id, idx + 1);
+    const age = totalWeeks - 1 - idx;
+    const repos = profiles.get(team.id);
+    const changeCaused = new Array(repos.length).fill(0);
+    for (let f = 0; f < failed; f++) changeCaused[Math.floor(rand() * repos.length)]++;
+    const sevWeights = [clamp(0.012 * (1.4 - s), 0.002, 0.03), clamp(0.12 * (1.4 - s), 0.03, 0.25), 0.62, 0];
+    sevWeights[3] = 1 - sevWeights[0] - sevWeights[1] - sevWeights[2];
+
+    repos.forEach((repo, ri) => {
+      const base = poisson(repo.rate * (1 - 0.25 * p * team.trend) * (0.7 + 0.3 * h));
+      const total = base + changeCaused[ri];
+      const inflow = [0, 0, 0, 0];
+      const resolved = [0, 0, 0, 0];
+      const hours = [0, 0, 0, 0];
+      let user = 0, alert = 0, resolvedUser = 0, resolvedAlert = 0;
+      for (let n = 0; n < total; n++) {
+        const isChange = n >= base;
+        let r = rand();
+        let sev = 0;
+        while (sev < 3 && r >= sevWeights[sev]) r -= sevWeights[sev++];
+        if (isChange && sev === 3) sev = 2;
+        const isAlert = rand() < repo.alertShare;
+        inflow[sev]++;
+        if (isAlert) alert++;
+        else user++;
+        // Recent incidents are more likely to still be open.
+        const openChance = HELIX_OPEN_SHARE[sev] * (1.3 - 0.3 * s) + (age < 3 ? [0, 0.1, 0.25, 0.4][sev] * (1 - age / 3) : 0);
+        if (rand() < openChance) continue;
+        resolved[sev]++;
+        if (isAlert) resolvedAlert++;
+        else resolvedUser++;
+        hours[sev] += clamp((HELIX_RESTORE_HOURS[sev] / s ** 2) * (1 - 0.2 * p * team.trend) * noise(0.6), 0.2, 2000);
+      }
+      insHelix.run(repo.id, team.id, week, user, alert, ...inflow, resolvedUser, resolvedAlert, ...resolved, ...hours.map(round1), changeCaused[ri]);
+    });
+  }
+}
+
 export function insertDrivers(db) {
   const insDriver = db.prepare('INSERT INTO drivers (key, name, category, description, p50, p75, p90, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
   DRIVERS.forEach((d, i) => insDriver.run(...d, i));
@@ -322,7 +400,7 @@ export function seed(db, { weeks = 52, now = new Date(), seedValue = 20261215 } 
         const week = isoDate(date);
 
         insWeek.run(team.id, week, engineers, prs, deployments, failed, round1(lead), round1(recovery), round1(newCap), aiUsers);
-        records.push({ team, week, p, h, engineers, prs, lead });
+        records.push({ team, week, p, h, engineers, prs, lead, failed });
 
         for (const tool of AI_TOOLS) {
           const users = Math.min(aiUsers, Math.round(aiUsers * tool.share(p) * noise(0.1)));
@@ -372,6 +450,7 @@ export function seed(db, { weeks = 52, now = new Date(), seedValue = 20261215 } 
 
     seedGitAndJira(db, teams, records, mulberry32(seedValue + 1));
     seedSonar(db, teams, weekDates.map(isoDate), mulberry32(seedValue + 2));
+    seedHelix(db, teams, records, weeks, mulberry32(seedValue + 3));
 
     db.exec('COMMIT');
   } catch (err) {

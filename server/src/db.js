@@ -67,6 +67,33 @@ CREATE TABLE sonar_weekly (
 );
 CREATE INDEX idx_sonar_weekly_week ON sonar_weekly(week_start, team_id);
 
+-- BMC Helix ITSM incidents per service (repository) and week. Inflow is split by origin (user-raised vs monitoring alert)
+-- and by severity (sev1 = critical ... sev4 = low); restore_hours_sevN is the total hours to resolve the sevN incidents resolved that week.
+CREATE TABLE helix_weekly (
+  repo_id INTEGER NOT NULL REFERENCES repositories(id) ON DELETE CASCADE,
+  team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  week_start TEXT NOT NULL,
+  inflow_user INTEGER NOT NULL,
+  inflow_alert INTEGER NOT NULL,
+  inflow_sev1 INTEGER NOT NULL,
+  inflow_sev2 INTEGER NOT NULL,
+  inflow_sev3 INTEGER NOT NULL,
+  inflow_sev4 INTEGER NOT NULL,
+  resolved_user INTEGER NOT NULL,
+  resolved_alert INTEGER NOT NULL,
+  resolved_sev1 INTEGER NOT NULL,
+  resolved_sev2 INTEGER NOT NULL,
+  resolved_sev3 INTEGER NOT NULL,
+  resolved_sev4 INTEGER NOT NULL,
+  restore_hours_sev1 REAL NOT NULL,
+  restore_hours_sev2 REAL NOT NULL,
+  restore_hours_sev3 REAL NOT NULL,
+  restore_hours_sev4 REAL NOT NULL,
+  change_caused INTEGER NOT NULL,
+  PRIMARY KEY (repo_id, week_start)
+);
+CREATE INDEX idx_helix_weekly_week ON helix_weekly(week_start, team_id);
+
 CREATE TABLE jira_weekly (
   team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
   week_start TEXT NOT NULL,
@@ -177,6 +204,7 @@ export const TABLES = [
   'ai_usage',
   'git_weekly',
   'sonar_weekly',
+  'helix_weekly',
   'repositories',
   'jira_weekly',
   'jira_sprints',
@@ -243,9 +271,10 @@ export function isSeeded(db) {
     return cols.every((c) => have.has(c));
   });
   if (!columnsOk) return false;
-  // Sample data must include Sonar analysis for its repositories; DevLake data may legitimately have none.
+  // Sample data must include Sonar and Helix data for its repositories; DevLake data may legitimately have none.
   const sample = db.prepare("SELECT 1 FROM data_source WHERE kind = 'sample'").get();
   const hasRepos = db.prepare('SELECT 1 FROM repositories LIMIT 1').get();
   const hasSonar = db.prepare('SELECT 1 FROM sonar_weekly LIMIT 1').get();
-  return !(sample && hasRepos && !hasSonar);
+  const hasHelix = db.prepare('SELECT 1 FROM helix_weekly LIMIT 1').get();
+  return !(sample && hasRepos && (!hasSonar || !hasHelix));
 }

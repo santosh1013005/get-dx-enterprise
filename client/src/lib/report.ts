@@ -1,10 +1,10 @@
-import { apiGet, type DoraTier, type Meta, type Overview, type TeamRow, type DoraReport, type GitReport, type JiraReport, type SonarReport, type AiReport, type DxiReport } from './api';
-import { METRICS, GIT_METRICS, JIRA_METRICS, SONAR_METRICS, CORE4, type MetricDef } from './metrics';
+import { apiGet, type DoraTier, type Meta, type Overview, type TeamRow, type DoraReport, type GitReport, type JiraReport, type SonarReport, type HelixReport, type AiReport, type DxiReport } from './api';
+import { METRICS, GIT_METRICS, JIRA_METRICS, SONAR_METRICS, HELIX_METRICS, CORE4, type MetricDef } from './metrics';
 import { periodLabel, type Kind } from './format';
 import { rangeLabel, type TimeRange } from './dateRange';
 import { rangeParams, teamScopeLabel } from './filters';
 
-export type SectionKey = 'core4' | 'dora' | 'dxi' | 'ai' | 'git' | 'jira' | 'sonar';
+export type SectionKey = 'core4' | 'dora' | 'dxi' | 'ai' | 'git' | 'jira' | 'sonar' | 'helix';
 
 export interface ReportMetric {
   key: string;
@@ -76,6 +76,7 @@ export const SECTIONS: { key: SectionKey; title: string; description: string; me
   { key: 'git', title: 'Git metrics', description: 'PR cycle time, size, throughput and review health', metrics: () => Object.entries(GIT_METRICS).map(([key, d]) => ({ key, label: d.label })) },
   { key: 'jira', title: 'Jira metrics', description: 'Issue flow, velocity and sprint predictability', metrics: () => Object.entries(JIRA_METRICS).map(([key, d]) => ({ key, label: d.label })) },
     { key: 'sonar', title: 'Sonar metrics', description: 'Quality gate, coverage, issues, technical debt and ratings', metrics: () => Object.entries(SONAR_METRICS).map(([key, d]) => ({ key, label: d.label })) },
+    { key: 'helix', title: 'Helix metrics', description: 'BMC Helix incident inflow, resolution, severity and MTTR', metrics: () => Object.entries(HELIX_METRICS).map(([key, d]) => ({ key, label: d.label })) },
   ];
 
 const weekSeries = (series: { week: string; value: number | null }[] | undefined) => series?.map((p) => ({ label: p.week, value: p.value }));
@@ -233,6 +234,27 @@ async function sonarSection(ctx: Ctx): Promise<ReportSection> {
   };
 }
 
+async function helixSection(ctx: Ctx): Promise<ReportSection> {
+  const h = await apiGet<HelixReport>(`/helix${qs(ctx)}`);
+  const metrics = Object.entries(HELIX_METRICS).map(([key, def]) => {
+    const v = h.metrics[key] ?? { value: null, previous: null };
+    return metric(key, def, {
+      value: v.value,
+      previous: v.previous,
+      series: weekSeries(v.series),
+      seriesTitle: 'Weekly trend',
+      teams: h.teams.map((t) => ({ name: t.name, value: (t as Record<string, unknown>)[key] as number | null ?? null })),
+    });
+  });
+  return {
+    key: 'helix',
+    title: 'Helix metrics',
+    period: periodLabel(h.period),
+    note: h.repos.length ? 'Incident counts are totals for the period; MTTR is the mean hours to restore resolved incidents.' : 'No BMC Helix data is available for this data source.',
+    metrics,
+  };
+}
+
 function reportScope(teams: number[], meta: Meta | null) {
   const names = teams.map((id) => meta?.teams.find((t) => t.id === id)?.name).filter(Boolean);
   return teams.length > 1 && names.length === teams.length && teams.length <= 3 ? names.join(', ') : teamScopeLabel(teams, meta);
@@ -246,6 +268,7 @@ const BUILDERS: Record<SectionKey, (ctx: Ctx) => Promise<ReportSection>> = {
   git: gitSection,
   jira: jiraSection,
   sonar: sonarSection,
+  helix: helixSection,
 };
 
 /** Fetches the selected sections (optionally a single metric) for the current filters. */

@@ -122,6 +122,51 @@ test('jira endpoint returns flow, sprint and issue metrics', async () => {
   assert.equal(typeof detail.body.git.cycleTimeHours.value, 'number');
   assert.equal(typeof detail.body.jira.sayDo.value, 'number');
   assert.equal(typeof detail.body.sonar.coverage.value, 'number');
+  assert.equal(typeof detail.body.helix.inflowIncidents.value, 'number');
+});
+
+test('helix endpoint returns incident flow, severity, MTTR, monthly team breakdown and services', async () => {
+  const { body } = await get('/helix?weeks=12');
+  assert.equal(body.period.weeks, 12);
+  for (const key of ['inflowIncidents', 'inflowUser', 'inflowAlert', 'resolvedIncidents', 'criticalSeverity', 'highSeverity', 'mediumSeverity', 'lowSeverity', 'resolutionRate', 'changeCausedFailures', 'mttrSev2', 'mttrSev3', 'mttrSev4']) {
+    assert.equal(typeof body.metrics[key].value, 'number', key);
+    assert.equal(body.metrics[key].series.length, 12, key);
+  }
+  const m = Object.fromEntries(Object.entries(body.metrics).map(([k, v]) => [k, v.value]));
+  assert.equal(m.inflowUser + m.inflowAlert, m.inflowIncidents);
+  assert.equal(m.resolvedUser + m.resolvedAlert, m.resolvedIncidents);
+  assert.equal(m.criticalSeverity + m.highSeverity + m.mediumSeverity + m.lowSeverity, m.inflowIncidents);
+  assert.ok(m.resolvedIncidents <= m.inflowIncidents);
+  assert.ok(Math.abs(m.resolutionRate - (m.resolvedIncidents / m.inflowIncidents) * 100) < 1e-9);
+  assert.ok(m.changeCausedFailures <= m.inflowIncidents);
+  assert.ok(m.mttrSev2 < m.mttrSev4);
+  assert.equal(body.repos.reduce((a, r) => a + r.inflowIncidents, 0), m.inflowIncidents);
+  assert.equal(body.teams.reduce((a, t) => a + t.inflowIncidents, 0), m.inflowIncidents);
+  assert.equal(body.flow.length, 12);
+  assert.equal(body.severity.length, 12);
+  assert.ok(body.months.length >= 3);
+  for (const t of body.teams) {
+    const monthly = body.months.reduce((a, mo) => a + (t.monthly[mo]?.inflowIncidents ?? 0), 0);
+    assert.equal(monthly, t.inflowIncidents, t.name);
+  }
+  assert.equal(body.teams.length, 10);
+
+  const one = await get('/helix?weeks=12&team=3');
+  assert.equal(one.body.teams.length, 1);
+  assert.ok(one.body.repos.length > 0 && one.body.repos.every((r) => r.teamId === 3));
+  assert.equal((await get('/helix?team=999')).status, 400);
+});
+
+test('helix incidents cover every existing repository; sample data without them is re-seeded', async () => {
+  const db = openDb(':memory:');
+  seed(db, { weeks: 8, now: new Date('2026-12-15T00:00:00Z') });
+  const missing = db.prepare(`SELECT r.id FROM repositories r
+    WHERE NOT EXISTS (SELECT 1 FROM helix_weekly h WHERE h.repo_id = r.id AND h.team_id = r.team_id)`).all();
+  assert.equal(missing.length, 0);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM helix_weekly WHERE resolved_user > inflow_user OR resolved_alert > inflow_alert').get().n, 0);
+  assert.equal(isSeeded(db), true);
+  db.exec('DELETE FROM helix_weekly');
+  assert.equal(isSeeded(db), false);
 });
 
 test('sonar endpoint returns latest-state quality metrics, trends, repos and teams', async () => {

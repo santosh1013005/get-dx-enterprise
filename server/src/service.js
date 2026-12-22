@@ -187,6 +187,54 @@ export const SONAR_KEYS = [
   'techDebtDays', 'debtRatio', 'reliabilityRating', 'securityRating', 'maintainabilityRating',
 ];
 
+/** Aggregates BMC Helix incident rows. Severity 1 = critical ... 4 = low; MTTR is the mean hours to restore resolved incidents. */
+function helixAggregate(rows) {
+  if (!rows.length) return null;
+  let user = 0, alert = 0, resUser = 0, resAlert = 0, change = 0;
+  const inflow = [0, 0, 0, 0];
+  const resolved = [0, 0, 0, 0];
+  const hours = [0, 0, 0, 0];
+  for (const r of rows) {
+    user += r.inflow_user;
+    alert += r.inflow_alert;
+    resUser += r.resolved_user;
+    resAlert += r.resolved_alert;
+    change += r.change_caused;
+    for (let s = 0; s < 4; s++) {
+      inflow[s] += r[`inflow_sev${s + 1}`];
+      resolved[s] += r[`resolved_sev${s + 1}`];
+      hours[s] += r[`restore_hours_sev${s + 1}`];
+    }
+  }
+  const total = user + alert;
+  const totalResolved = resUser + resAlert;
+  const mttr = (s) => (resolved[s] ? hours[s] / resolved[s] : null);
+  return {
+    inflowIncidents: total,
+    inflowUser: user,
+    inflowAlert: alert,
+    resolvedIncidents: totalResolved,
+    resolvedUser: resUser,
+    resolvedAlert: resAlert,
+    criticalSeverity: inflow[0],
+    highSeverity: inflow[1],
+    mediumSeverity: inflow[2],
+    lowSeverity: inflow[3],
+    resolutionRate: total ? (totalResolved / total) * 100 : null,
+    changeCausedFailures: change,
+    mttrSev1: mttr(0),
+    mttrSev2: mttr(1),
+    mttrSev3: mttr(2),
+    mttrSev4: mttr(3),
+    mttrHours: totalResolved ? hours.reduce((a, b) => a + b, 0) / totalResolved : null,
+  };
+}
+
+export const HELIX_KEYS = [
+  'inflowIncidents', 'inflowUser', 'inflowAlert', 'resolvedIncidents', 'resolvedUser', 'resolvedAlert', 'lowSeverity', 'mediumSeverity',
+  'highSeverity', 'criticalSeverity', 'resolutionRate', 'changeCausedFailures', 'mttrSev1', 'mttrSev2', 'mttrSev3', 'mttrSev4', 'mttrHours',
+];
+
 function sprintAggregate(sprints) {
   if (!sprints.length) return null;
   let committed = 0, added = 0, completed = 0, carried = 0;
@@ -266,6 +314,7 @@ export function createService(db) {
   const gitQ = rangeQuery('git_weekly');
   const jiraQ = rangeQuery('jira_weekly');
   const sonarQ = rangeQuery('sonar_weekly');
+  const helixQ = rangeQuery('helix_weekly');
   const sprintAll = db.prepare('SELECT * FROM jira_sprints WHERE start_date >= ? AND end_date <= ? ORDER BY start_date');
   const sprintTeam = db.prepare(`SELECT * FROM jira_sprints WHERE start_date >= ? AND end_date <= ? AND ${TEAMS_IN} ORDER BY start_date`);
   const repositories = db
@@ -701,6 +750,44 @@ export function createService(db) {
     };
   }
 
+  /**
+   * BMC Helix incident metrics are flow totals over the window (compared with the previous window),
+   * with weekly series, a per-team calendar-month breakdown, and per-service (repository) totals.
+   */
+  function helix(weeks, teamId = null) {
+    const { cur, prev } = windows(weeks);
+    const curRows = rangeRows(helixQ, cur, teamId);
+    const series = groupByWeek(curRows).map(([week, rows]) => ({ week, ...helixAggregate(rows) }));
+    const months = [...new Set(cur.map((w) => w.slice(0, 7)))];
+    const byRepo = new Map();
+    for (const r of curRows) {
+      if (!byRepo.has(r.repo_id)) byRepo.set(r.repo_id, []);
+      byRepo.get(r.repo_id).push(r);
+    }
+
+    return {
+      period: period(cur),
+      metrics: metricSet(HELIX_KEYS, helixAggregate(curRows), helixAggregate(rangeRows(helixQ, prev, teamId)), series),
+      flow: series.map((s) => ({ week: s.week, inflowUser: s.inflowUser, inflowAlert: s.inflowAlert, resolved: s.resolvedIncidents })),
+      severity: series.map((s) => ({ week: s.week, critical: s.criticalSeverity, high: s.highSeverity, medium: s.mediumSeverity, low: s.lowSeverity })),
+      months,
+      repos: repositories
+        .filter((r) => byRepo.has(r.id))
+        .map((r) => ({ ...r, ...helixAggregate(byRepo.get(r.id)) }))
+        .sort((x, y) => y.inflowIncidents - x.inflowIncidents),
+      teams: teamsIn(teamId).map((t) => {
+        const rows = curRows.filter((r) => r.team_id === t.id);
+        return {
+          id: t.id,
+          name: t.name,
+          group: t.group,
+          ...helixAggregate(rows),
+          monthly: Object.fromEntries(months.map((m) => [m, helixAggregate(rows.filter((r) => r.week_start.startsWith(m)))])),
+        };
+      }),
+    };
+  }
+
   function teamDetail(teamId, weeks) {
     const team = teamById.get(teamId);
     if (!team) return null;
@@ -711,6 +798,7 @@ export function createService(db) {
       git: git(weeks, teamId).metrics,
       jira: jira(weeks, teamId).metrics,
       sonar: sonar(weeks, teamId).metrics,
+      helix: helix(weeks, teamId).metrics,
     };
   }
 
@@ -728,5 +816,6 @@ export function createService(db) {
     git,
     jira,
     sonar,
+    helix,
   };
 }

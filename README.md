@@ -1,6 +1,6 @@
 # DX Enterprise – Developer Productivity Platform
 
-A full-stack engineering intelligence app modelled on the [DX](https://getdx.com) organisation dashboard. It measures developer productivity and experience with the **DX Core 4** framework, **DORA** metrics, the **Developer Experience Index (DXI)**, **AI tool impact**, **Git** and **Jira** delivery metrics, and **Sonar** code quality metrics.
+A full-stack engineering intelligence app modelled on the [DX](https://getdx.com) organisation dashboard. It measures developer productivity and experience with the **DX Core 4** framework, **DORA** metrics, the **Developer Experience Index (DXI)**, **AI tool impact**, **Git** and **Jira** delivery metrics, **Sonar** code quality metrics and **BMC Helix** incident metrics.
 
 The full specification (API contracts, data model, metric formulas, tests) is in [SPEC.md](SPEC.md). Update it in the same change as any behaviour change.
 
@@ -39,7 +39,8 @@ Tests: `npm test` runs the API integration tests against an in-memory database, 
 - **Git metrics** (`/dashboard/git`): PR cycle time split into coding, pickup, review and deploy stages; PR size; throughput; PR throughput (merged PRs per contributing engineer); reviews per PR; review depth; weekly code activity; plus team and repository tables.
 - **Jira metrics** (`/dashboard/jira`): issues resolved, issue cycle and lead time, velocity, sprint say/do ratio, sprint volatility, carry-over, WIP, blocked work and bug ratio; created-vs-resolved flow, work mix and sprint predictability charts; plus a per-project team table.
 - **Sonar metrics** (`/dashboard/sonar`): quality gate pass rate, coverage, duplications, bugs, vulnerabilities, code smells, security hotspots, technical debt and A–E reliability/security/maintainability ratings (latest state at the end of the period); issue and coverage trends, a team heatmap and a per-project table. Sample data only; DevLake sync leaves it empty.
-- **Teams** (`/teams`, `/teams/:id`): team cards and per-team drill-downs (Core 4, Git, Jira and Sonar highlights, strengths and opportunities).
+- **Helix metrics** (`/dashboard/helix`): BMC Helix incident inflow (user/alert), resolved incidents, severity mix, resolution rate, change caused failures and MTTR per severity for the existing teams and repositories (services); incident flow and severity charts, a monthly-by-team table matching the Engineering Office holistic trend report, a team heatmap and a per-service table. Sample data only; DevLake sync leaves it empty.
+- **Teams** (`/teams`, `/teams/:id`): team cards and per-team drill-downs (Core 4, Git, Jira, Sonar and Helix highlights, strengths and opportunities).
 - **Reports** (`/reports`): downloadable PDF reports (or CSV data exports) for the selected team and time range. Download a full report (choose sections), a single section, or a single metric. Each metric shows current vs previous, change, tier or benchmark, a trend chart and a team comparison chart. PDFs are generated in the browser with jsPDF; CSVs contain the same data (summary, trend, team and benchmark rows) as one flat table.
 - Global filters for team and time range (4/12/26 weeks), kept in the URL so views can be shared.
 - **Authentication & roles** (off by default; `AUTH_ENABLED=true`): email/password sign-in with HttpOnly session cookies. `admin` sees everything and manages users (`/admin/users`), `org_viewer` sees all teams, and `team_viewer` sees only their own team. Users can change their password at `/account`.
@@ -59,6 +60,7 @@ When `AUTH_ENABLED=true`, all endpoints except `/api/health`, `/api/auth/config`
 | `GET /api/git`                             | `weeks`, `team`                 |
 | `GET /api/jira`                            | `weeks`, `team`                 |
 | `GET /api/sonar`                           | `weeks`, `team`                 |
+| `GET /api/helix`                           | `weeks`, `team`                 |
 | `GET /api/dxi`                             | `snapshot`, `team`              |
 | `GET /api/snapshots/:id/comments`          | `driver`, `team`                |
 | `GET /api/teams`                           | `weeks`                         |
@@ -66,7 +68,7 @@ When `AUTH_ENABLED=true`, all endpoints except `/api/health`, `/api/auth/config`
 
 ## Data model
 
-`teams` (with Jira project key), `weekly_metrics` (PRs, deployments, failures, lead/recovery time, time allocation, AI users), `ai_usage` (per tool), `repositories`, `git_weekly` (per repo: commits, PRs, lines changed, review stats, cycle-stage hours), `jira_weekly` (issue flow by type, story points, cycle/lead time, WIP, blocked), `jira_sprints` (committed/added/completed/carried-over points), `sonar_weekly` (per repo: issues, coverage, duplications, debt, ratings, quality gate), `drivers` (with industry benchmarks), `snapshots`, `snapshot_scores`, `comments`, `data_source`, plus `users` and `sessions` for auth (never dropped by re-seeding). See `server/src/db.js` and [SPEC.md](SPEC.md).
+`teams` (with Jira project key), `weekly_metrics` (PRs, deployments, failures, lead/recovery time, time allocation, AI users), `ai_usage` (per tool), `repositories`, `git_weekly` (per repo: commits, PRs, lines changed, review stats, cycle-stage hours), `jira_weekly` (issue flow by type, story points, cycle/lead time, WIP, blocked), `jira_sprints` (committed/added/completed/carried-over points), `sonar_weekly` (per repo: issues, coverage, duplications, debt, ratings, quality gate), `helix_weekly` (per repo: incident inflow/resolved by source and severity, restore hours, change-caused), `drivers` (with industry benchmarks), `snapshots`, `snapshot_scores`, `comments`, `data_source`, plus `users` and `sessions` for auth (never dropped by re-seeding). See `server/src/db.js` and [SPEC.md](SPEC.md).
 
 Git and Jira sample data line up with the weekly PR and lead-time figures; the server reseeds automatically if any table is missing. `data_source` records whether the data is sample data or synced from DevLake.
 

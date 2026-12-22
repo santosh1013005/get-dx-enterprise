@@ -73,6 +73,26 @@ export const SONAR_METRICS: Record<string, MetricDef & { color: string }> = {
   maintainabilityRating: { label: 'Maintainability rating', kind: 'rating', better: 'down', color: '#a855f7', help: 'A (debt ratio ≤ 5%) to E (> 50%), weighted by lines of code across projects.' },
 };
 
+export const HELIX_METRICS: Record<string, MetricDef & { color: string }> = {
+  inflowIncidents: { label: 'Total inflow incidents', kind: 'int', better: 'down', color: '#ef4444', help: 'Incidents raised in BMC Helix during the period (user-reported + alert-generated).' },
+  inflowUser: { label: 'Inflow user incidents', kind: 'int', better: 'down', color: '#f97316', help: 'Incidents raised by users.' },
+  inflowAlert: { label: 'Inflow alert incidents', kind: 'int', better: 'down', color: '#a855f7', help: 'Incidents raised automatically by monitoring alerts.' },
+  resolvedIncidents: { label: 'Total resolved incidents', kind: 'int', better: 'up', color: '#10b981', help: 'Incidents raised in the period that have been resolved.' },
+  resolvedUser: { label: 'Resolved user incidents', kind: 'int', better: 'up', color: '#22c55e', help: 'User-reported incidents raised in the period that have been resolved.' },
+  resolvedAlert: { label: 'Resolved alert incidents', kind: 'int', better: 'up', color: '#14b8a6', help: 'Alert-generated incidents raised in the period that have been resolved.' },
+  lowSeverity: { label: 'Low severity', kind: 'int', better: 'down', color: '#94a3b8', help: 'Severity 4 incidents raised.' },
+  mediumSeverity: { label: 'Medium severity', kind: 'int', better: 'down', color: '#f59e0b', help: 'Severity 3 incidents raised.' },
+  highSeverity: { label: 'High severity', kind: 'int', better: 'down', color: '#f97316', help: 'Severity 2 incidents raised.' },
+  criticalSeverity: { label: 'Critical severity', kind: 'int', better: 'down', color: '#e11d48', help: 'Severity 1 incidents raised.' },
+  resolutionRate: { label: 'Resolution rate', kind: 'percent', better: 'up', color: '#0ea5e9', help: 'Resolved incidents as a % of inflow incidents.' },
+  changeCausedFailures: { label: 'Change caused failures', kind: 'int', better: 'down', color: '#be123c', help: 'Incidents caused by a change (failed deployment).' },
+  mttrSev1: { label: 'MTTR Sev1', kind: 'hours', better: 'down', color: '#e11d48', help: 'Mean time to restore resolved severity 1 incidents.' },
+  mttrSev2: { label: 'MTTR Sev2', kind: 'hours', better: 'down', color: '#f97316', help: 'Mean time to restore resolved severity 2 incidents.' },
+  mttrSev3: { label: 'MTTR Sev3', kind: 'hours', better: 'down', color: '#f59e0b', help: 'Mean time to restore resolved severity 3 incidents.' },
+  mttrSev4: { label: 'MTTR Sev4', kind: 'hours', better: 'down', color: '#94a3b8', help: 'Mean time to restore resolved severity 4 incidents.' },
+  mttrHours: { label: 'MTTR (all)', kind: 'hours', better: 'down', color: '#6366f1', help: 'Mean time to restore across all resolved incidents.' },
+};
+
 export const CORE4 = [
   {
     key: 'speed',

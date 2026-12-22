@@ -10,6 +10,7 @@ import AiDashboard from './pages/AiDashboard';
 import GitDashboard from './pages/GitDashboard';
 import JiraDashboard from './pages/JiraDashboard';
 import SonarDashboard from './pages/SonarDashboard';
+import HelixDashboard from './pages/HelixDashboard';
 import TeamsPage from './pages/TeamsPage';
 import TeamDetail from './pages/TeamDetail';
 import NotFound from './pages/NotFound';
@@ -37,6 +38,7 @@ function AuthenticatedApp() {
           <Route path="dashboard/git" element={<GitDashboard />} />
           <Route path="dashboard/jira" element={<JiraDashboard />} />
           <Route path="dashboard/sonar" element={<SonarDashboard />} />
+          <Route path="dashboard/helix" element={<HelixDashboard />} />
           <Route path="teams" element={<TeamsPage />} />
           <Route path="teams/:id" element={<TeamDetail />} />
           <Route path="reports" element={<ReportsPage />} />

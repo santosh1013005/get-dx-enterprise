@@ -102,6 +102,7 @@ export function createApp(db, { authEnabled = authEnabledFromEnv(), ...authOptio
   app.get('/api/git', withScope((range, teams) => svc.git(range, teams)));
   app.get('/api/jira', withScope((range, teams) => svc.jira(range, teams)));
   app.get('/api/sonar', withScope((range, teams) => svc.sonar(range, teams)));
+  app.get('/api/helix', withScope((range, teams) => svc.helix(range, teams)));
   app.get('/api/teams', withScope((range, teams) => svc.teamComparison(range, teams)));
 
   app.get('/api/teams/:id', (req, res) => {
