@@ -1,6 +1,6 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { openDb } from '../src/db.js';
+import { openDb, isSeeded } from '../src/db.js';
 import { seed } from '../src/seed.js';
 import { createApp } from '../src/index.js';
 
@@ -121,6 +121,48 @@ test('jira endpoint returns flow, sprint and issue metrics', async () => {
   const detail = await get('/teams/2?weeks=12');
   assert.equal(typeof detail.body.git.cycleTimeHours.value, 'number');
   assert.equal(typeof detail.body.jira.sayDo.value, 'number');
+  assert.equal(typeof detail.body.sonar.coverage.value, 'number');
+});
+
+test('sonar endpoint returns latest-state quality metrics, trends, repos and teams', async () => {
+  const { body } = await get('/sonar?weeks=12');
+  assert.equal(body.period.weeks, 12);
+  assert.equal(body.asOf, body.period.end);
+  for (const key of ['qualityGatePassPct', 'coverage', 'duplications', 'bugs', 'vulnerabilities', 'codeSmells', 'securityHotspots', 'techDebtDays', 'reliabilityRating', 'securityRating', 'maintainabilityRating']) {
+    assert.equal(typeof body.metrics[key].value, 'number', key);
+    assert.equal(typeof body.metrics[key].previous, 'number', key);
+    assert.equal(body.metrics[key].series.length, 12, key);
+  }
+  const m = body.metrics;
+  assert.ok(m.coverage.value >= 0 && m.coverage.value <= 100);
+  assert.ok(m.qualityGatePassPct.value >= 0 && m.qualityGatePassPct.value <= 100);
+  for (const k of ['reliabilityRating', 'securityRating', 'maintainabilityRating']) assert.ok(m[k].value >= 1 && m[k].value <= 5, k);
+  assert.equal(body.metrics.bugs.series.at(-1).value, m.bugs.value);
+  assert.equal(body.repos.reduce((a, r) => a + r.bugs, 0), m.bugs.value);
+  assert.equal(body.repos.filter((r) => r.qualityGate === 'passed').length / body.repos.length * 100, m.qualityGatePassPct.value);
+  assert.ok(body.repos.length >= 20);
+  assert.equal(body.teams.length, 10);
+  assert.equal(body.issues.length, 12);
+  assert.equal(body.coverage.length, 12);
+
+  const one = await get('/sonar?weeks=12&team=3');
+  assert.equal(one.body.teams.length, 1);
+  assert.ok(one.body.repos.every((r) => r.teamId === 3));
+  assert.equal((await get('/sonar?team=999')).status, 400);
+});
+
+test('sonar analysis covers every existing repository and team; sample data without it is re-seeded', async () => {
+  const db = openDb(':memory:');
+  seed(db, { weeks: 4, now: new Date('2026-12-15T00:00:00Z') });
+  const missing = db.prepare(`SELECT r.id FROM repositories r
+    WHERE NOT EXISTS (SELECT 1 FROM sonar_weekly s WHERE s.repo_id = r.id AND s.team_id = r.team_id)`).all();
+  assert.equal(missing.length, 0);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM sonar_weekly s LEFT JOIN repositories r ON r.id = s.repo_id WHERE r.id IS NULL').get().n, 0);
+  assert.equal(isSeeded(db), true);
+  db.exec('DELETE FROM sonar_weekly');
+  assert.equal(isSeeded(db), false);
+  db.exec("UPDATE data_source SET kind = 'devlake'");
+  assert.equal(isSeeded(db), true);
 });
 
 test('custom date range selects weeks starting within it and compares with the preceding window', async () => {

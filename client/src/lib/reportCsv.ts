@@ -13,6 +13,7 @@ const UNITS: Record<Kind, string> = {
   int: 'count',
   perDay: 'per day',
   days: 'days',
+  rating: 'rating (1 = A, 5 = E)',
 };
 
 const unit = (m: ReportMetric) => m.suffix?.trim() || UNITS[m.kind];

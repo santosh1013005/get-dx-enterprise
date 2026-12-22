@@ -57,6 +57,22 @@ export const JIRA_METRICS: Record<string, MetricDef & { color: string }> = {
   carryOverPct: { label: 'Carry-over', kind: 'percent', better: 'down', color: '#a855f7', help: '% of sprint scope carried into the next sprint.' },
 };
 
+export const SONAR_METRICS: Record<string, MetricDef & { color: string }> = {
+  qualityGatePassPct: { label: 'Quality gate pass rate', kind: 'percent', better: 'up', color: '#10b981', help: '% of SonarQube projects whose quality gate is passing.' },
+  coverage: { label: 'Coverage', kind: 'percent', better: 'up', color: '#22c55e', help: 'Line and condition coverage by unit tests, weighted by lines of code.' },
+  duplications: { label: 'Duplications', kind: 'percent', better: 'down', color: '#f59e0b', help: '% of lines that are part of duplicated blocks, weighted by lines of code.' },
+  bugs: { label: 'Bugs', kind: 'int', better: 'down', color: '#ef4444', help: 'Open reliability issues: code that is demonstrably wrong or likely to behave unexpectedly.' },
+  vulnerabilities: { label: 'Vulnerabilities', kind: 'int', better: 'down', color: '#e11d48', help: 'Open security issues: code that can be exploited by attackers.' },
+  codeSmells: { label: 'Code smells', kind: 'int', better: 'down', color: '#a855f7', help: 'Open maintainability issues that make code harder to change.' },
+  securityHotspots: { label: 'Security hotspots', kind: 'int', better: 'down', color: '#f97316', help: 'Security-sensitive code still waiting for a manual review.' },
+  hotspotsReviewedPct: { label: 'Hotspots reviewed', kind: 'percent', better: 'up', color: '#0ea5e9', help: '% of security hotspots that have been reviewed.' },
+  techDebtDays: { label: 'Technical debt', kind: 'days', better: 'down', color: '#64748b', help: 'Estimated effort to fix all code smells and bugs (8-hour days).' },
+  debtRatio: { label: 'Technical debt ratio', kind: 'percent', better: 'down', color: '#475569', help: 'Remediation cost as a % of the estimated cost to develop the code (30 min per line).' },
+  reliabilityRating: { label: 'Reliability rating', kind: 'rating', better: 'down', color: '#ef4444', help: 'A (no bugs) to E, weighted by lines of code across projects.' },
+  securityRating: { label: 'Security rating', kind: 'rating', better: 'down', color: '#e11d48', help: 'A (no vulnerabilities) to E, weighted by lines of code across projects.' },
+  maintainabilityRating: { label: 'Maintainability rating', kind: 'rating', better: 'down', color: '#a855f7', help: 'A (debt ratio ≤ 5%) to E (> 50%), weighted by lines of code across projects.' },
+};
+
 export const CORE4 = [
   {
     key: 'speed',

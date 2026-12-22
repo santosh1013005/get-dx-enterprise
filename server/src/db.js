@@ -45,6 +45,28 @@ CREATE TABLE git_weekly (
 );
 CREATE INDEX idx_git_weekly_week ON git_weekly(week_start, team_id);
 
+-- SonarQube project state at the end of each week (one row per repository). Ratings: 1 = A ... 5 = E.
+CREATE TABLE sonar_weekly (
+  repo_id INTEGER NOT NULL REFERENCES repositories(id) ON DELETE CASCADE,
+  team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  week_start TEXT NOT NULL,
+  ncloc INTEGER NOT NULL,
+  bugs INTEGER NOT NULL,
+  vulnerabilities INTEGER NOT NULL,
+  code_smells INTEGER NOT NULL,
+  security_hotspots INTEGER NOT NULL,
+  security_hotspots_reviewed INTEGER NOT NULL,
+  coverage REAL NOT NULL,
+  duplicated_lines_density REAL NOT NULL,
+  sqale_index INTEGER NOT NULL,
+  reliability_rating INTEGER NOT NULL,
+  security_rating INTEGER NOT NULL,
+  maintainability_rating INTEGER NOT NULL,
+  quality_gate_passed INTEGER NOT NULL CHECK (quality_gate_passed IN (0, 1)),
+  PRIMARY KEY (repo_id, week_start)
+);
+CREATE INDEX idx_sonar_weekly_week ON sonar_weekly(week_start, team_id);
+
 CREATE TABLE jira_weekly (
   team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
   week_start TEXT NOT NULL,
@@ -154,6 +176,7 @@ export const TABLES = [
   'drivers',
   'ai_usage',
   'git_weekly',
+  'sonar_weekly',
   'repositories',
   'jira_weekly',
   'jira_sprints',
@@ -215,8 +238,14 @@ const REQUIRED_COLUMNS = { git_weekly: ['reviews'] };
 export function isSeeded(db) {
   const existing = new Set(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((r) => r.name));
   if (!TABLES.every((t) => existing.has(t))) return false;
-  return Object.entries(REQUIRED_COLUMNS).every(([table, cols]) => {
+  const columnsOk = Object.entries(REQUIRED_COLUMNS).every(([table, cols]) => {
     const have = new Set(db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name));
     return cols.every((c) => have.has(c));
   });
+  if (!columnsOk) return false;
+  // Sample data must include Sonar analysis for its repositories; DevLake data may legitimately have none.
+  const sample = db.prepare("SELECT 1 FROM data_source WHERE kind = 'sample'").get();
+  const hasRepos = db.prepare('SELECT 1 FROM repositories LIMIT 1').get();
+  const hasSonar = db.prepare('SELECT 1 FROM sonar_weekly LIMIT 1').get();
+  return !(sample && hasRepos && !hasSonar);
 }

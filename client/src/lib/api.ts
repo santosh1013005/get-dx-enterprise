@@ -211,12 +211,42 @@ export interface JiraReport {
   teams: ({ id: number; name: string; group: string; jiraProject: string } & Partial<JiraStats> & Partial<SprintStats>)[];
 }
 
+export interface SonarStats {
+  projects: number;
+  projectsPassing: number;
+  ncloc: number;
+  qualityGatePassPct: number;
+  coverage: number | null;
+  duplications: number | null;
+  bugs: number;
+  vulnerabilities: number;
+  codeSmells: number;
+  securityHotspots: number;
+  hotspotsReviewedPct: number | null;
+  techDebtDays: number;
+  debtRatio: number | null;
+  reliabilityRating: number | null;
+  securityRating: number | null;
+  maintainabilityRating: number | null;
+}
+
+export interface SonarReport {
+  period: Period;
+  asOf: string | null;
+  metrics: Record<string, MetricValue>;
+  issues: { week: string; bugs: number; vulnerabilities: number; codeSmells: number; securityHotspots: number }[];
+  coverage: { week: string; coverage: number | null; duplications: number | null }[];
+  repos: ({ id: number; name: string; language: string; teamId: number; teamName: string; qualityGate: 'passed' | 'failed'; previousCoverage: number | null } & SonarStats)[];
+  teams: ({ id: number; name: string; group: string } & Partial<SonarStats>)[];
+}
+
 export interface TeamDetailResponse {
   team: Team;
   overview: Overview;
   dxi: DxiReport | null;
   git: Record<string, MetricValue>;
   jira: Record<string, MetricValue>;
+  sonar: Record<string, MetricValue>;
 }
 
 export const UNAUTHORIZED_EVENT = 'dx:unauthorized';

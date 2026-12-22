@@ -141,6 +141,52 @@ function jiraAggregate(rows, weekCount) {
   };
 }
 
+/** Aggregates one week's SonarQube snapshot rows (one per repository). Ratings are 1 (A) to 5 (E). */
+function sonarAggregate(rows) {
+  if (!rows.length) return null;
+  let ncloc = 0, bugs = 0, vulns = 0, smells = 0, hotspots = 0, reviewed = 0, debt = 0, passed = 0;
+  let coverage = 0, dup = 0, rel = 0, sec = 0, maint = 0;
+  for (const r of rows) {
+    ncloc += r.ncloc;
+    bugs += r.bugs;
+    vulns += r.vulnerabilities;
+    smells += r.code_smells;
+    hotspots += r.security_hotspots;
+    reviewed += r.security_hotspots_reviewed;
+    debt += r.sqale_index;
+    passed += r.quality_gate_passed;
+    coverage += r.coverage * r.ncloc;
+    dup += r.duplicated_lines_density * r.ncloc;
+    rel += r.reliability_rating * r.ncloc;
+    sec += r.security_rating * r.ncloc;
+    maint += r.maintainability_rating * r.ncloc;
+  }
+  const perLine = (x) => (ncloc ? x / ncloc : null);
+  return {
+    projects: rows.length,
+    projectsPassing: passed,
+    ncloc,
+    qualityGatePassPct: (passed / rows.length) * 100,
+    coverage: perLine(coverage),
+    duplications: perLine(dup),
+    bugs,
+    vulnerabilities: vulns,
+    codeSmells: smells,
+    securityHotspots: hotspots - reviewed,
+    hotspotsReviewedPct: hotspots ? (reviewed / hotspots) * 100 : null,
+    techDebtDays: debt / 480,
+    debtRatio: ncloc ? (debt / (ncloc * 30)) * 100 : null,
+    reliabilityRating: perLine(rel),
+    securityRating: perLine(sec),
+    maintainabilityRating: perLine(maint),
+  };
+}
+
+export const SONAR_KEYS = [
+  'qualityGatePassPct', 'coverage', 'duplications', 'bugs', 'vulnerabilities', 'codeSmells', 'securityHotspots', 'hotspotsReviewedPct',
+  'techDebtDays', 'debtRatio', 'reliabilityRating', 'securityRating', 'maintainabilityRating',
+];
+
 function sprintAggregate(sprints) {
   if (!sprints.length) return null;
   let committed = 0, added = 0, completed = 0, carried = 0;
@@ -219,6 +265,7 @@ export function createService(db) {
   });
   const gitQ = rangeQuery('git_weekly');
   const jiraQ = rangeQuery('jira_weekly');
+  const sonarQ = rangeQuery('sonar_weekly');
   const sprintAll = db.prepare('SELECT * FROM jira_sprints WHERE start_date >= ? AND end_date <= ? ORDER BY start_date');
   const sprintTeam = db.prepare(`SELECT * FROM jira_sprints WHERE start_date >= ? AND end_date <= ? AND ${TEAMS_IN} ORDER BY start_date`);
   const repositories = db
@@ -614,6 +661,46 @@ export function createService(db) {
     };
   }
 
+  /**
+   * SonarQube metrics are point-in-time: the value is the state at the last week of the window,
+   * compared with the state at the last week of the previous window.
+   */
+  function sonar(weeks, teamId = null) {
+    const { cur, prev } = windows(weeks);
+    const curRows = rangeRows(sonarQ, cur, teamId);
+    const last = (rows) => {
+      const latest = rows.reduce((m, r) => (r.week_start > m ? r.week_start : m), '');
+      return rows.filter((r) => r.week_start === latest);
+    };
+    const curLatest = last(curRows);
+    const prevLatest = last(rangeRows(sonarQ, prev, teamId));
+    const series = groupByWeek(curRows).map(([week, rows]) => ({ week, ...sonarAggregate(rows) }));
+    const prevByRepo = new Map(prevLatest.map((r) => [r.repo_id, r]));
+    const repoById = new Map(repositories.map((r) => [r.id, r]));
+
+    return {
+      period: period(cur),
+      asOf: curLatest[0]?.week_start ?? null,
+      metrics: metricSet(SONAR_KEYS, sonarAggregate(curLatest), sonarAggregate(prevLatest), series),
+      issues: series.map((s) => ({ week: s.week, bugs: s.bugs, vulnerabilities: s.vulnerabilities, codeSmells: s.codeSmells, securityHotspots: s.securityHotspots })),
+      coverage: series.map((s) => ({ week: s.week, coverage: s.coverage, duplications: s.duplications })),
+      repos: curLatest
+        .filter((r) => repoById.has(r.repo_id))
+        .map((r) => {
+          const a = sonarAggregate([r]);
+          const p = prevByRepo.get(r.repo_id);
+          return { ...repoById.get(r.repo_id), ...a, qualityGate: r.quality_gate_passed ? 'passed' : 'failed', previousCoverage: p?.coverage ?? null };
+        })
+        .sort((x, y) => Number(x.qualityGate === 'passed') - Number(y.qualityGate === 'passed') || x.coverage - y.coverage),
+      teams: teamsIn(teamId).map((t) => ({
+        id: t.id,
+        name: t.name,
+        group: t.group,
+        ...sonarAggregate(curLatest.filter((r) => r.team_id === t.id)),
+      })),
+    };
+  }
+
   function teamDetail(teamId, weeks) {
     const team = teamById.get(teamId);
     if (!team) return null;
@@ -623,6 +710,7 @@ export function createService(db) {
       dxi: dxiReport(null, teamId),
       git: git(weeks, teamId).metrics,
       jira: jira(weeks, teamId).metrics,
+      sonar: sonar(weeks, teamId).metrics,
     };
   }
 
@@ -639,5 +727,6 @@ export function createService(db) {
     ai,
     git,
     jira,
+    sonar,
   };
 }

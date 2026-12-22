@@ -119,7 +119,8 @@ Key modules:
 | `/dashboard/git`   | Git metrics         | PR cycle time split into coding/pickup/review/deploy; PR size; throughput; PR throughput; reviews per PR; review depth; weekly activity; team and repository tables |
 | `/dashboard/jira`  | Jira metrics        | Issues resolved; cycle/lead time; velocity; say/do; sprint volatility; carry-over; WIP; blocked; bug ratio; created-vs-resolved flow; work mix; sprint predictability; per-project team table |
 | `/teams`           | Teams               | Team cards |
-| `/teams/:id`       | Team detail         | Core 4, DXI, Git and Jira highlights, strengths and opportunities |
+| `/dashboard/sonar` | Sonar metrics       | Quality gate pass rate; coverage; duplications; bugs; vulnerabilities; code smells; hotspots; technical debt; reliability/security/maintainability ratings; issue and coverage trends; team heatmap; per-project table |
+| `/teams/:id`       | Team detail         | Core 4, DXI, Git, Jira and Sonar highlights, strengths and opportunities |
 | `/reports`         | Reports             | Download PDF or CSV reports for the current team and time range (§4.4) |
 | `/account`         | Account             | Profile (name, email, role, team) and change password |
 | `/admin/users`     | Users (admin only)  | Add user; change role/team; enable/disable; reset password; delete. Own account cannot change role, be disabled or be deleted. Route is not registered for non-admins (falls through to 404) |
@@ -127,17 +128,17 @@ Key modules:
 
 When auth is enabled and there is no valid session, every route renders the **Sign in** page in place (the URL is kept, so the user lands on the requested page after signing in). When auth is disabled there is no sign-in page; `/account` and `/admin/users` are not registered, and the sidebar footer shows "Guest" / "Sign-in disabled" without Account/Sign out controls.
 
-Navigation sections: **Dashboards** (Org, DORA, DXI, AI), **Data sources** (Git, Jira), **Organization** (Teams), **Reports** (Reports), **Administration** (Users – admin only). The sidebar footer shows the signed-in user and role, an Account link and a Sign out button.
+Navigation sections: **Dashboards** (Org, DORA, DXI, AI), **Data sources** (Git, Jira, Sonar), **Organization** (Teams), **Reports** (Reports), **Administration** (Users – admin only). The sidebar footer shows the signed-in user and role, an Account link and a Sign out button.
 
 The top bar shows a data-source badge from `/api/meta` `source` (**Sample data** or **DevLake**, with the last sync time as a tooltip) next to "Data through". The team selector is shown on dashboards and on `/reports`.
 
 ### 4.4 Reports
 
 - **FR-R1** `/reports` offers three downloads, each as PDF or CSV and all using the current `weeks` and `team` filters:
-  - **Full report** – any combination of sections (Core 4, DORA, DXI, AI, Git, Jira), selected with checkboxes; disabled when none are selected.
+  - **Full report** – any combination of sections (Core 4, DORA, DXI, AI, Git, Jira, Sonar), selected with checkboxes; disabled when none are selected.
   - **Section report** – one section.
   - **Metric report** – a single metric.
-- **FR-R2** The report is built client-side from the existing data endpoints (`/overview`, `/teams`, `/dora`, `/dxi`, `/ai`, `/git`, `/jira`); no new API. `/teams` has no team filter, so team rows are filtered in the client.
+- **FR-R2** The report is built client-side from the existing data endpoints (`/overview`, `/teams`, `/dora`, `/dxi`, `/ai`, `/git`, `/jira`, `/sonar`); no new API. `/teams` has no team filter, so team rows are filtered in the client.
 - **FR-R3** Page 1 is a cover with scope, time range (DXI: latest snapshot vs previous), data source, generation time and a summary table per section: metric, current, previous, change, tier/level.
 - **FR-R4** Each metric block shows a description and KPI boxes (current, previous, change coloured by polarity, tier/benchmark or target direction). It also shows a trend chart when the series has ≥ 2 values (weekly, per sprint, or per DXI snapshot). When the report covers more than one team, a team bar chart is added: sorted best first, with Overall line, DORA tier colours and DXI P50/P75/P90 lines.
 - **FR-R5** A section without data shows a note instead of failing (e.g. DXI after a DevLake sync → `/dxi` 404).
@@ -207,7 +208,8 @@ A **period** is `{ weeks, start, end }` (ISO week-start dates, Mondays).
 | `/dxi` | `snapshot`, `team` | 200 | 400 (team), 404 (unknown snapshot / none exist) | `snapshot`, `previousSnapshot`, `dxi { value, previous, p50, p75, p90 }`, `participation`, `drivers[]` (14), `outcomes[]` (3), `heatmap[]`, `timeSavings` |
 | `/snapshots/:id/comments` | `driver`, `team` | 200 | 404 (snapshot), 400 (team) | `[{ id, driverKey, sentiment, body, teamId, teamName }]` |
 | `/teams` | `weeks` | 200 | – | `[{ ...team, metrics }]` (Core 4 metrics + `dxi`; team_viewer: own team only) |
-| `/teams/:id` | `weeks` | 200 | 403 (team_viewer, other team), 404 | `team`, `overview`, `dxi`, `git` (metrics), `jira` (metrics) |
+| `/sonar` | `weeks`, `team` | 200 | 400 | `period`, `asOf`, `metrics` (see §7.6), `issues[]` (bugs, vulnerabilities, code smells, hotspots per week), `coverage[]` (coverage, duplications per week), `repos[]` (latest state per project incl. `qualityGate`), `teams[]` |
+| `/teams/:id` | `weeks` | 200 | 403 (team_viewer, other team), 404 | `team`, `overview`, `dxi`, `git` (metrics), `jira` (metrics), `sonar` (metrics) |
 
 Rules:
 - When `team` is set, `teams[]` in `/dora`, `/ai`, `/git`, `/jira` contains only that team, and `/git` `repos[]` contains only that team's repositories.
@@ -226,6 +228,7 @@ SQLite schema defined in `server/src/db.js` (`SCHEMA`). All child tables cascade
 | `ai_usage` | `(team_id, week_start, tool)` | `active_users`, `accepted_suggestions`, `time_saved_hours` |
 | `git_weekly` | `(repo_id, week_start)` | `team_id`, `commits`, `prs_opened`, `prs_merged`, `lines_added`, `lines_deleted`, `large_prs`, `unreviewed_prs`, `review_comments`, `reviews`, `coding_hours`, `pickup_hours`, `review_hours`, `deploy_hours` |
 | `jira_weekly` | `(team_id, week_start)` | `issues_created`, `issues_resolved`, `stories_resolved`, `tasks_resolved`, `bugs_resolved`, `bugs_created`, `story_points_completed`, `cycle_time_days`, `lead_time_days`, `wip`, `blocked` |
+| `sonar_weekly` | `(repo_id, week_start)` | `team_id`, `ncloc`, `bugs`, `vulnerabilities`, `code_smells`, `security_hotspots`, `security_hotspots_reviewed`, `coverage`, `duplicated_lines_density`, `sqale_index` (minutes), `reliability_rating`, `security_rating`, `maintainability_rating` (1=A … 5=E), `quality_gate_passed` (0/1) |
 | `jira_sprints` | `id` | `team_id`, `name`, `start_date`, `end_date`, `committed_points`, `added_points`, `completed_points`, `carried_over_points` |
 | `drivers` | `key` | `name`, `category` (Flow state / Feedback loops / Cognitive load / Outcome), `description`, `p50`, `p75`, `p90`, `sort_order` |
 | `snapshots` | `id` | `name`, `closed_at`, `participation_rate` (0–1) |
@@ -316,6 +319,21 @@ Org-level deployment frequency = deploysPerWeek / number of teams / 7.
 | `carryOverPct` | Σ carried_over / (Σ committed + Σ added) × 100 | ↓ |
 
 Sprints are included in a window when `start_date ≥ first week` and `end_date ≤ last week + 6 days`.
+
+### 7.6 Sonar (from `sonar_weekly`)
+
+Sonar values are point-in-time snapshots. A metric's value is the aggregate over all projects at the **last week** of the window, `previous` is the same at the last week of the previous window, and `series` holds the per-week aggregate.
+
+| Key | Formula | Better |
+| --- | --- | --- |
+| `qualityGatePassPct` | Projects with `quality_gate_passed` / projects × 100 | ↑ |
+| `coverage` / `duplications` | ncloc-weighted mean of `coverage` / `duplicated_lines_density` | ↑ / ↓ |
+| `bugs` / `vulnerabilities` / `codeSmells` | Σ | ↓ |
+| `securityHotspots` | Σ (security_hotspots − security_hotspots_reviewed), i.e. still to review | ↓ |
+| `hotspotsReviewedPct` | Σ reviewed / Σ security_hotspots × 100 (null when there are none) | ↑ |
+| `techDebtDays` | Σ sqale_index / 480 (8-hour days) | ↓ |
+| `debtRatio` | Σ sqale_index / (Σ ncloc × 30) × 100 | ↓ |
+| `reliabilityRating` / `securityRating` / `maintainabilityRating` | ncloc-weighted mean, 1 = A … 5 = E (shown as a letter) | ↓ |
 
 ## 8. Sample data (seed)
 
@@ -438,4 +456,5 @@ Then add a row to the change log below and bump **Last updated**. Keep `README.m
 | 2026-12-16 | Authentication disabled by default: new `AUTH_ENABLED` env var (default off) and `createApp(db, { authEnabled })` option; public `GET /api/auth/config`; when off, requests run as a read-only guest with org-wide access, auth/user endpoints return 404, no bootstrap admin, client skips sign-in and hides Account/Users/Sign out. Auth code, tables and tests retained (A-tests run with auth on); new test T0. | 1, 2, 3, 4.2, 4.3, 5.1, 10 |
 | 2026-12-16 | Apache DevLake sync: `npm run sync:devlake` (`server/src/devlake/*`, `sync-devlake-cli.js`, `mysql2` dependency) rebuilds data tables from DevLake; local stack `devlake/docker-compose.yml` + `npm run devlake:up/down`; new `data_source` table (triggers reseed of existing DBs), `resetSchema()`; `/api/meta` `source`; TopBar shows a Sample data / DevLake badge; env vars `DEVLAKE_DB_URL`, `DEVLAKE_PROJECTS`, `DEVLAKE_TEAMS_FILE`, `SYNC_WEEKS`; tests D1–D7. | 1, 2, 3, 4.2, 5.2, 6, 8a, 10, 11 |
 | 2026-12-16 | Downloadable PDF reports: new `/reports` page (nav section Reports, team selector in top bar) with full/section/per-metric downloads using current filters; client-side generation with lazily loaded `jspdf` (`report.ts`, `reportPdf.ts`); cover summary, KPI boxes, trend and team charts; no API changes. | 1, 2, 4.2, 4.4, 9, 10, 11 |
+| 2026-12-18 | Sonar metrics: new `sonar_weekly` table (triggers reseed), seeded per repository; `GET /api/sonar`; `sonar` in `/api/teams/:id`; page `/dashboard/sonar` under Data sources; Sonar section in Team detail and reports; `rating` format kind (A–E). DevLake sync leaves `sonar_weekly` empty (empty state). Sonar rows use the existing `repositories` and `teams`; `isSeeded()` also reseeds sample databases that have repositories but no Sonar rows. | 4.1, 4.4, 5.2, 6, 7.6 |
 | 2026-12-18 | CSV report downloads: every PDF download on `/reports` (full, section, metric) has a CSV alternative generated client-side by `reportCsv.ts`; `reportFileName()` takes an extension; no API changes. | 2, 4.2, 4.4 |

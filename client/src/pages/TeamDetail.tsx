@@ -8,7 +8,7 @@ import { DxiTrendChart, ThroughputChart } from '../components/Charts';
 import { BenchmarkBar } from '../components/BenchmarkBar';
 import { Card, Delta, ErrorState, Loading, PageHeader } from '../components/ui';
 import { MetricCards } from '../components/MetricCards';
-import { GIT_METRICS, JIRA_METRICS } from '../lib/metrics';
+import { GIT_METRICS, JIRA_METRICS, SONAR_METRICS } from '../lib/metrics';
 
 function DriverList({ drivers }: { drivers: DriverScore[] }) {
   return (
@@ -94,6 +94,18 @@ export default function TeamDetail() {
         </div>
         <MetricCards defs={JIRA_METRICS} metrics={data.jira} keys={['resolvedPerWeek', 'cycleTimeDays', 'sayDo', 'bugRatio']} />
       </section>
+
+      {data.sonar.qualityGatePassPct?.value != null && (
+        <section>
+          <div className="mb-2 flex items-baseline justify-between">
+            <h2 className="text-sm font-semibold text-slate-900">Sonar</h2>
+            <Link to={`/dashboard/sonar${query({ team: team.id })}`} className="text-xs font-medium text-indigo-600 hover:text-indigo-800">
+              Sonar metrics →
+            </Link>
+          </div>
+          <MetricCards defs={SONAR_METRICS} metrics={data.sonar} keys={['qualityGatePassPct', 'coverage', 'bugs', 'vulnerabilities']} />
+        </section>
+      )}
 
       <div className="grid gap-4 lg:grid-cols-5">
         <Card className="lg:col-span-3" title="Throughput">

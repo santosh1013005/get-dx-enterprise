@@ -140,8 +140,9 @@ test('API serves synced DevLake data', async () => {
   assert.equal(meta.teams.length, 2);
   assert.equal(meta.snapshots.length, 0);
   assert.equal(meta.weeks.count, 4);
-  for (const p of ['/overview?weeks=4', '/dora?weeks=4', '/git?weeks=4', '/jira?weeks=4', '/ai?weeks=4', `/teams/${alpha.id}`]) {
+  for (const p of ['/overview?weeks=4', '/dora?weeks=4', '/git?weeks=4', '/jira?weeks=4', '/sonar?weeks=4', '/ai?weeks=4', `/teams/${alpha.id}`]) {
     assert.equal((await get(p)).status, 200, p);
   }
+  assert.equal((await get('/sonar?weeks=4')).body.repos.length, 0);
   assert.equal((await get('/dxi')).status, 404);
 });

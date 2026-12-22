@@ -217,6 +217,47 @@ function seedGitAndJira(db, teams, records, rand) {
   }
 }
 
+/** SonarQube ratings (1 = A ... 5 = E) from issue density per 1k lines and the technical debt ratio. */
+const densityRating = (count, kloc, [b, c, d]) => (count === 0 ? 1 : count / kloc < b ? 2 : count / kloc < c ? 3 : count / kloc < d ? 4 : 5);
+const debtRating = (ratio) => (ratio <= 0.05 ? 1 : ratio <= 0.1 ? 2 : ratio <= 0.2 ? 3 : ratio <= 0.5 ? 4 : 5);
+
+/** Weekly SonarQube state per repository; quality follows team skill and improves with team trend. */
+function seedSonar(db, teams, weekList, rand) {
+  const noise = (amp) => 1 + (rand() * 2 - 1) * amp;
+  const jitter = (amp) => (rand() * 2 - 1) * amp;
+  const insSonar = db.prepare(`INSERT INTO sonar_weekly
+    (repo_id, team_id, week_start, ncloc, bugs, vulnerabilities, code_smells, security_hotspots, security_hotspots_reviewed,
+     coverage, duplicated_lines_density, sqale_index, reliability_rating, security_rating, maintainability_rating, quality_gate_passed)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  const repoRows = db.prepare('SELECT id, team_id AS teamId FROM repositories ORDER BY id').all();
+  const teamById = new Map(teams.map((t) => [t.id, t]));
+
+  for (const repo of repoRows) {
+    const team = teamById.get(repo.teamId);
+    let ncloc = Math.round(8000 + rand() * 90000);
+    const bias = { coverage: jitter(8), dup: jitter(1.5), issues: noise(0.3) };
+    weekList.forEach((week, i) => {
+      const p = i / Math.max(1, weekList.length - 1);
+      const q = team.skill + 0.1 * p * team.trend;
+      ncloc = Math.round(ncloc * (1 + 0.002 * noise(1)));
+      const kloc = ncloc / 1000;
+      const bugs = Math.max(0, Math.round(kloc * clamp(0.25 * (1.35 - q), 0.005, 0.5) * bias.issues * noise(0.08)));
+      const vulnerabilities = Math.max(0, Math.round(kloc * clamp(0.08 * (1.35 - q), 0.001, 0.2) * bias.issues * noise(0.1)));
+      const codeSmells = Math.round(kloc * clamp(30 * (1.45 - q), 3, 30) * bias.issues * noise(0.05));
+      const hotspots = Math.round(kloc * clamp(0.12 * (1.45 - q), 0.01, 0.2) * noise(0.1));
+      const reviewed = Math.round(hotspots * clamp(0.25 + 0.55 * (q - 0.6) + jitter(0.05), 0, 1));
+      const coverage = round1(clamp(30 + 75 * (q - 0.7) + bias.coverage + jitter(1), 5, 95));
+      const duplication = round1(clamp(9 - 10 * (q - 0.7) + bias.dup + jitter(0.3), 0.3, 25));
+      const sqale = Math.round(codeSmells * clamp(15 + 45 * (1.3 - q), 8, 60) * noise(0.1) + bugs * 30);
+      const reliability = densityRating(bugs, kloc, [0.03, 0.1, 0.25]);
+      const security = densityRating(vulnerabilities, kloc, [0.01, 0.03, 0.08]);
+      const maintainability = debtRating(sqale / (ncloc * 30));
+      const passed = coverage >= 55 && duplication <= 6 && reliability <= 3 && security <= 3 ? 1 : 0;
+      insSonar.run(repo.id, repo.teamId, week, ncloc, bugs, vulnerabilities, codeSmells, hotspots, reviewed, coverage, duplication, sqale, reliability, security, maintainability, passed);
+    });
+  }
+}
+
 export function insertDrivers(db) {
   const insDriver = db.prepare('INSERT INTO drivers (key, name, category, description, p50, p75, p90, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
   DRIVERS.forEach((d, i) => insDriver.run(...d, i));
@@ -330,6 +371,7 @@ export function seed(db, { weeks = 52, now = new Date(), seedValue = 20261215 } 
     }
 
     seedGitAndJira(db, teams, records, mulberry32(seedValue + 1));
+    seedSonar(db, teams, weekDates.map(isoDate), mulberry32(seedValue + 2));
 
     db.exec('COMMIT');
   } catch (err) {

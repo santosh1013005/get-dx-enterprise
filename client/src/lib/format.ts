@@ -1,4 +1,7 @@
-export type Kind = 'decimal' | 'percent' | 'hours' | 'score' | 'int' | 'perDay' | 'days';
+export type Kind = 'decimal' | 'percent' | 'hours' | 'score' | 'int' | 'perDay' | 'days' | 'rating';
+
+/** SonarQube ratings: 1 = A (best) ... 5 = E (worst); averages round to the nearest grade. */
+export const ratingLetter = (v: number) => 'ABCDE'[Math.min(4, Math.max(0, Math.round(v) - 1))];
 
 export function fmt(v: number | null | undefined, kind: Kind): string {
   if (v == null || Number.isNaN(v)) return '—';
@@ -19,12 +22,18 @@ export function fmt(v: number | null | undefined, kind: Kind): string {
       return v >= 1 ? `${v.toFixed(1)} / day` : `${(v * 7).toFixed(1)} / wk`;
     case 'days':
       return `${v.toFixed(1)} days`;
+    case 'rating':
+      return ratingLetter(v);
   }
 }
 
 /** Percent-like values compare in points; everything else in relative %. */
 export function computeDelta(value: number | null, previous: number | null, kind: Kind) {
   if (value == null || previous == null) return null;
+  if (kind === 'rating') {
+    const change = value - previous;
+    return { change, text: `${Math.abs(change).toFixed(1)} grades` };
+  }
   if (kind === 'percent' || kind === 'score') {
     const change = value - previous;
     return { change, text: `${Math.abs(change).toFixed(1)} pts` };

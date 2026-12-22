@@ -1,7 +1,7 @@
 import clsx from 'clsx';
 import { useEffect } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
-import { Bot, FileDown, Gauge, GitPullRequest, LayoutDashboard, LogOut, Rocket, Search, Settings, ShieldCheck, SquareKanban, Users } from 'lucide-react';
+import { Bot, FileDown, Gauge, GitPullRequest, LayoutDashboard, LogOut, Radar, Rocket, Search, Settings, ShieldCheck, SquareKanban, Users } from 'lucide-react';
 import { ROLE_LABELS, useAuth } from '../lib/auth';
 import { useMeta } from '../lib/meta';
 import { useFilters } from '../lib/filters';
@@ -24,6 +24,7 @@ const NAV = [
     items: [
       { to: '/dashboard/git', label: 'Git metrics', icon: GitPullRequest },
       { to: '/dashboard/jira', label: 'Jira metrics', icon: SquareKanban },
+      { to: '/dashboard/sonar', label: 'Sonar metrics', icon: Radar },
     ],
   },
   {
@@ -45,6 +46,7 @@ const TITLES: Record<string, string> = {
   '/dashboard/ai': 'AI impact',
   '/dashboard/git': 'Git metrics',
   '/dashboard/jira': 'Jira metrics',
+  '/dashboard/sonar': 'Sonar metrics',
   '/teams': 'Teams',
   '/reports': 'Reports',
   '/account': 'Account',

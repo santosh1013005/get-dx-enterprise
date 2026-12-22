@@ -2,7 +2,7 @@ import type { jsPDF as JsPdf } from 'jspdf';
 import type { DoraTier } from './api';
 import type { Report, ReportMetric } from './report';
 import { benchmarkLabel } from './metrics';
-import { computeDelta, fmt, fmtDate, type Kind } from './format';
+import { computeDelta, fmt, fmtDate, ratingLetter, type Kind } from './format';
 
 const PAGE_W = 210;
 const PAGE_H = 297;
@@ -64,6 +64,8 @@ function axisText(v: number, kind: Kind) {
       return `${Math.round(v)}%`;
     case 'days':
       return `${v.toFixed(1)}d`;
+    case 'rating':
+      return ratingLetter(v);
     case 'int':
     case 'score':
       return Math.round(v).toLocaleString('en-GB');
