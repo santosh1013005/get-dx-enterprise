@@ -76,7 +76,7 @@ export const SECTIONS: { key: SectionKey; title: string; description: string; me
   { key: 'git', title: 'Git metrics', description: 'PR cycle time, size, throughput and review health', metrics: () => Object.entries(GIT_METRICS).map(([key, d]) => ({ key, label: d.label })) },
   { key: 'jira', title: 'Jira metrics', description: 'Issue flow, velocity and sprint predictability', metrics: () => Object.entries(JIRA_METRICS).map(([key, d]) => ({ key, label: d.label })) },
     { key: 'sonar', title: 'Sonar metrics', description: 'Quality gate, coverage, issues, technical debt and ratings', metrics: () => Object.entries(SONAR_METRICS).map(([key, d]) => ({ key, label: d.label })) },
-    { key: 'helix', title: 'Helix metrics', description: 'BMC Helix incident inflow, resolution, severity and MTTR', metrics: () => Object.entries(HELIX_METRICS).map(([key, d]) => ({ key, label: d.label })) },
+    { key: 'helix', title: 'Helix metrics', description: 'BMC Helix incident inflow, resolution, backlog, severity, major incidents and business/tech MTTR', metrics: () => Object.entries(HELIX_METRICS).map(([key, d]) => ({ key, label: d.label })) },
     { key: 'security', title: 'Security tools', description: 'Snyk, Semgrep and GHAS vulnerability SLA, open findings and backlogs', metrics: () => Object.entries(SECURITY_METRICS).map(([key, d]) => ({ key, label: d.label })) },
   ];
 
@@ -251,7 +251,9 @@ async function helixSection(ctx: Ctx): Promise<ReportSection> {
     key: 'helix',
     title: 'Helix metrics',
     period: periodLabel(h.period),
-    note: h.repos.length ? 'Incident counts are totals for the period; MTTR is the mean hours to restore resolved incidents.' : 'No BMC Helix data is available for this data source.',
+    note: h.repos.length
+      ? 'Incident counts are totals for the period; business MTTR is the mean hours from submission to resolution, tech MTTR the mean hours the support supplier took to restore service, and open backlog is measured at the end of the period.'
+      : 'No BMC Helix data is available for this data source.',
     metrics,
   };
 }

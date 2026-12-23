@@ -90,7 +90,10 @@ export const HELIX_METRICS: Record<string, MetricDef & { color: string }> = {
   mttrSev2: { label: 'MTTR Sev2', kind: 'hours', better: 'down', color: '#f97316', help: 'Mean time to restore resolved severity 2 incidents.' },
   mttrSev3: { label: 'MTTR Sev3', kind: 'hours', better: 'down', color: '#f59e0b', help: 'Mean time to restore resolved severity 3 incidents.' },
   mttrSev4: { label: 'MTTR Sev4', kind: 'hours', better: 'down', color: '#94a3b8', help: 'Mean time to restore resolved severity 4 incidents.' },
-  mttrHours: { label: 'MTTR (all)', kind: 'hours', better: 'down', color: '#6366f1', help: 'Mean time to restore across all resolved incidents.' },
+  mttrHours: { label: 'Business MTTR (all)', kind: 'hours', better: 'down', color: '#6366f1', help: 'Mean business time to restore (submitted to resolved) across all resolved incidents.' },
+  techMttrHours: { label: 'Tech MTTR (all)', kind: 'hours', better: 'down', color: '#0891b2', help: 'Mean time the assigned support supplier took to restore service for resolved incidents (Tech/TCS MTTR).' },
+  majorIncidents: { label: 'Major incidents', kind: 'int', better: 'down', color: '#9f1239', help: 'Incidents raised in the period that were declared major or significant incidents.' },
+  backlog: { label: 'Open backlog', kind: 'int', better: 'down', color: '#64748b', help: 'Incidents still open (not resolved) at the end of the period, including those raised earlier.' },
 };
 
 export const SECURITY_METRICS: Record<string, MetricDef & { color: string }> = {

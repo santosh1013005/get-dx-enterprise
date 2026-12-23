@@ -261,14 +261,45 @@ function seedSonar(db, teams, weekList, rand) {
 // Helix severities: index 0 = sev1 (critical) ... 3 = sev4 (low). Base hours to restore for a team of skill 1.
 const HELIX_RESTORE_HOURS = [3, 20, 70, 150];
 const HELIX_OPEN_SHARE = [0, 0.02, 0.05, 0.12];
+// Base hours for the support supplier to restore service (tech MTTR) at team skill 1, per severity.
+const HELIX_TECH_HOURS = [4, 0.8, 2.5, 6.5];
+// Reported sources (Incident History report) with relative weights, split by alert vs user-raised origin.
+const HELIX_ALERT_SOURCES = [['Pagerduty', 266873], ['Netcool', 192750], ['Ignio', 542]];
+const HELIX_USER_SOURCES = [['Email', 146188], ['Web', 132984], ['Phone', 105918], ['Self Service', 95627], ['Direct Input', 23521], ['Walk In', 8432], ['Chat Bot', 254]];
+const HELIX_SUPPLIERS = [['Tata Consultancy Services', 62], ['EOH', 12], ['Cognizant', 10], ['M&S In-house', 16]];
+const HELIX_CATEGORIES = [['App', 76], ['Hardware', 9], ['Others', 15]];
+const HELIX_SHARED_GROUPS = ['Platform Operations', 'Network Management', 'Cloud9 Operations', 'Service Desk'];
+const HELIX_STORE_GROUPS = ['Stores Hardware Support', 'Store Devices Software'];
+// Each team's own Helix support group and the business units its services mostly affect.
+const HELIX_TEAM_SUPPORT = {
+  Checkout: ['Checkout Support', [['Digital & Online', 6], ['Food', 2], ['Clothing & Home', 2]]],
+  Payments: ['Payments Support', [['Digital & Online', 5], ['Retail Stores', 3], ['Corporate', 2]]],
+  'Search & Discovery': ['Search Support', [['Digital & Online', 7], ['Clothing & Home', 3]]],
+  'Mobile App': ['Mobile App Support', [['Digital & Online', 8], ['Clothing & Home', 2]]],
+  'Web Platform': ['Web Platform Support', [['Digital & Online', 8], ['Food', 1], ['Clothing & Home', 1]]],
+  'Developer Platform': ['Platform Operations', [['Corporate', 7], ['Digital & Online', 3]]],
+  'Cloud Infrastructure': ['Cloud9 Operations', [['Corporate', 5], ['Digital & Online', 3], ['Retail Stores', 2]]],
+  'Data Engineering': ['Data Platform Support', [['Corporate', 5], ['Food', 3], ['Clothing & Home', 2]]],
+  'ML & Personalisation': ['Data Platform Support', [['Digital & Online', 6], ['Corporate', 4]]],
+  'Supply Chain Systems': ['WMS Support', [['Food', 4], ['Retail Stores', 4], ['Clothing & Home', 2]]],
+};
 
 /**
  * Weekly BMC Helix incidents per existing repository (service). Incident volume falls with team skill and trend;
  * each failed deployment in weekly_metrics raises one change-caused incident on one of the team's repositories.
  * Resolved counts are cohort-based (incidents raised that week that are now resolved), so resolved <= inflow.
+ * Every counted incident is also written to helix_incidents; its extra attributes come from `detail`, a separate random
+ * stream, so the weekly aggregates are unaffected. resolved_at is capped at asOfMs (the end of the last seeded week).
  */
-function seedHelix(db, teams, records, totalWeeks, rand) {
+function seedHelix(db, teams, records, totalWeeks, rand, detail, asOfMs) {
   const noise = (amp) => 1 + (rand() * 2 - 1) * amp;
+  const pick = (list) => {
+    let r = detail() * list.reduce((sum, [, w]) => sum + w, 0);
+    for (const [v, w] of list) if ((r -= w) < 0) return v;
+    return list.at(-1)[0];
+  };
+  const isoTime = (ms) => new Date(ms).toISOString().slice(0, 19) + 'Z';
+  const incidents = [];
   const insHelix = db.prepare(`INSERT INTO helix_weekly
     (repo_id, team_id, week_start, inflow_user, inflow_alert, inflow_sev1, inflow_sev2, inflow_sev3, inflow_sev4,
      resolved_user, resolved_alert, resolved_sev1, resolved_sev2, resolved_sev3, resolved_sev4,
@@ -325,15 +356,54 @@ function seedHelix(db, teams, records, totalWeeks, rand) {
         else user++;
         // Recent incidents are more likely to still be open.
         const openChance = HELIX_OPEN_SHARE[sev] * (1.3 - 0.3 * s) + (age < 3 ? [0, 0.1, 0.25, 0.4][sev] * (1 - age / 3) : 0);
-        if (rand() < openChance) continue;
-        resolved[sev]++;
-        if (isAlert) resolvedAlert++;
-        else resolvedUser++;
-        hours[sev] += clamp((HELIX_RESTORE_HOURS[sev] / s ** 2) * (1 - 0.2 * p * team.trend) * noise(0.6), 0.2, 2000);
+        let restore = null;
+        if (rand() >= openChance) {
+          resolved[sev]++;
+          if (isAlert) resolvedAlert++;
+          else resolvedUser++;
+          restore = clamp((HELIX_RESTORE_HOURS[sev] / s ** 2) * (1 - 0.2 * p * team.trend) * noise(0.6), 0.2, 2000);
+          hours[sev] += restore;
+        }
+        incidents.push(helixIncident({ team, repo, week, sev, isAlert, isChange, restore }));
       }
       insHelix.run(repo.id, team.id, week, user, alert, ...inflow, resolvedUser, resolvedAlert, ...resolved, ...hours.map(round1), changeCaused[ri]);
     });
   }
+
+  function helixIncident({ team, repo, week, sev, isAlert, isChange, restore }) {
+    const [ownGroup, units] = HELIX_TEAM_SUPPORT[team.name] ?? [`${team.name} Support`, [['Corporate', 1]]];
+    const category = pick(HELIX_CATEGORIES);
+    const g = detail();
+    const group = category === 'Hardware' ? HELIX_STORE_GROUPS[Math.floor(g * HELIX_STORE_GROUPS.length)]
+      : g < 0.72 ? ownGroup : HELIX_SHARED_GROUPS[Math.min(HELIX_SHARED_GROUPS.length - 1, Math.floor(((g - 0.72) / 0.28) * HELIX_SHARED_GROUPS.length))];
+    const submittedMs = Date.parse(`${week}T00:00:00Z`) + Math.floor(detail() * 7 * 24 * 60) * 60_000;
+    const resolvedMs = restore === null ? null : Math.min(submittedMs + restore * 3_600_000, asOfMs);
+    const tech = restore === null ? null : Math.min(restore, (HELIX_TECH_HOURS[sev] / team.skill) * (0.4 + detail() * 1.2));
+    const status = resolvedMs === null ? pick([['Assigned', 35], ['In Progress', 45], ['Pending', 20]])
+      : asOfMs - resolvedMs > 5 * DAY ? 'Closed' : 'Resolved';
+    return {
+      repoId: repo.id, teamId: team.id, week, severity: sev + 1,
+      userAlert: isAlert ? 'Alert' : 'User',
+      source: pick(isAlert ? HELIX_ALERT_SOURCES : HELIX_USER_SOURCES),
+      group, supplier: pick(HELIX_SUPPLIERS), category, businessUnit: pick(units),
+      major: detail() < [0.35, 0.03, 0, 0][sev] ? 1 : 0,
+      changeCaused: isChange ? 1 : 0, status,
+      submittedAt: isoTime(submittedMs),
+      resolvedAt: resolvedMs === null ? null : isoTime(resolvedMs),
+      businessHours: restore === null ? null : Math.round(restore * 100) / 100,
+      techHours: tech === null ? null : Math.round(tech * 100) / 100,
+    };
+  }
+
+  const insIncident = db.prepare(`INSERT INTO helix_incidents
+    (incident_number, repo_id, team_id, week_start, severity, user_alert, reported_source, assigned_group, supplier, category,
+     business_unit, major, change_caused, status, submitted_at, resolved_at, business_hours, tech_hours)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  incidents.sort((a, b) => a.submittedAt.localeCompare(b.submittedAt) || a.repoId - b.repoId);
+  incidents.forEach((i, n) => {
+    insIncident.run(`INC${String(1_000_000 + n).padStart(12, '0')}`, i.repoId, i.teamId, i.week, i.severity, i.userAlert, i.source, i.group,
+      i.supplier, i.category, i.businessUnit, i.major, i.changeCaused, i.status, i.submittedAt, i.resolvedAt, i.businessHours, i.techHours);
+  });
 }
 
 /**
@@ -507,7 +577,7 @@ export function seed(db, { weeks = 52, now = new Date(), seedValue = 20261215 } 
 
     seedGitAndJira(db, teams, records, mulberry32(seedValue + 1));
     seedSonar(db, teams, weekDates.map(isoDate), mulberry32(seedValue + 2));
-    seedHelix(db, teams, records, weeks, mulberry32(seedValue + 3));
+    seedHelix(db, teams, records, weeks, mulberry32(seedValue + 3), mulberry32(seedValue + 5), last.getTime() + 7 * DAY - 60_000);
     seedSecurity(db, teams, weekDates.map(isoDate), mulberry32(seedValue + 4));
 
     db.exec('COMMIT');

@@ -157,6 +157,41 @@ test('helix endpoint returns incident flow, severity, MTTR, monthly team breakdo
   assert.equal((await get('/helix?team=999')).status, 400);
 });
 
+test('helix endpoint returns Incident History breakdowns, backlog, tech MTTR and an incident list', async () => {
+  const { body } = await get('/helix?weeks=12');
+  const m = Object.fromEntries(Object.entries(body.metrics).map(([k, v]) => [k, v.value]));
+  for (const key of ['techMttrHours', 'majorIncidents', 'backlog']) {
+    assert.equal(typeof m[key], 'number', key);
+    assert.equal(typeof body.metrics[key].previous, 'number', key);
+    assert.equal(body.metrics[key].series.length, 12, key);
+  }
+  assert.ok(m.backlog >= 0 && m.majorIncidents <= m.criticalSeverity + m.highSeverity);
+  assert.ok(m.techMttrHours < m.mttrHours);
+  const sum = (list, k) => list.reduce((a, g) => a + g[k], 0);
+  for (const key of ['bySource', 'bySeverity', 'byGroup', 'bySupplier', 'byBusinessUnit', 'byCategory']) {
+    assert.equal(sum(body[key], 'inflow'), m.inflowIncidents, key);
+    assert.equal(sum(body[key], 'resolved'), m.resolvedIncidents, key);
+  }
+  assert.equal(sum(body.bySource.filter((s) => s.kind === 'Alert'), 'inflow'), m.inflowAlert);
+  assert.ok(body.bySource.some((s) => s.name === 'Pagerduty') && body.bySource.some((s) => s.name === 'Email'));
+  assert.deepEqual(body.bySeverity.map((s) => s.name), ['Critical', 'High', 'Medium', 'Low']);
+  assert.equal(body.bySeverity[0].inflow, m.criticalSeverity);
+  assert.equal(body.flow.at(-1).backlog, m.backlog);
+  assert.equal(body.teams.reduce((a, t) => a + t.backlog, 0), m.backlog);
+  assert.equal(body.inflowMonths.current.month, '2026-12');
+  assert.equal(body.inflowMonths.last.month, '2026-11');
+  assert.ok(body.inflowMonths.last.inflow > 0);
+  assert.equal(body.incidents.length, 200);
+  const [first] = body.incidents;
+  assert.match(first.number, /^INC\d{12}$/);
+  for (const k of ['product', 'assignedGroup', 'supplier', 'status', 'userAlert', 'source', 'submittedAt']) assert.ok(first[k], k);
+  assert.ok(body.incidents.every((i, n) => n === 0 || body.incidents[n - 1].submittedAt >= i.submittedAt));
+
+  const one = (await get('/helix?weeks=12&team=3')).body;
+  assert.ok(one.incidents.length > 0 && one.incidents.every((i) => i.teamName === one.teams[0].name));
+  assert.equal(sum(one.bySource, 'inflow'), one.metrics.inflowIncidents.value);
+});
+
 test('helix incidents cover every existing repository; sample data without them is re-seeded', async () => {
   const db = openDb(':memory:');
   seed(db, { weeks: 8, now: new Date('2026-12-15T00:00:00Z') });
@@ -164,7 +199,20 @@ test('helix incidents cover every existing repository; sample data without them 
     WHERE NOT EXISTS (SELECT 1 FROM helix_weekly h WHERE h.repo_id = r.id AND h.team_id = r.team_id)`).all();
   assert.equal(missing.length, 0);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM helix_weekly WHERE resolved_user > inflow_user OR resolved_alert > inflow_alert').get().n, 0);
+  const totals = db.prepare(`SELECT (SELECT SUM(inflow_user + inflow_alert) FROM helix_weekly) AS weekly,
+    (SELECT SUM(resolved_user + resolved_alert) FROM helix_weekly) AS weeklyResolved,
+    (SELECT COUNT(*) FROM helix_incidents) AS incidents,
+    (SELECT COUNT(*) FROM helix_incidents WHERE resolved_at IS NOT NULL) AS resolved,
+    (SELECT MAX(resolved_at) FROM helix_incidents) AS lastResolved,
+    (SELECT COUNT(*) FROM helix_incidents WHERE resolved_at < submitted_at OR tech_hours > business_hours) AS bad`).get();
+  assert.equal(totals.incidents, totals.weekly);
+  assert.equal(totals.resolved, totals.weeklyResolved);
+  assert.ok(totals.lastResolved < '2026-12-14');
+  assert.equal(totals.bad, 0);
   assert.equal(isSeeded(db), true);
+  db.exec('DELETE FROM helix_incidents');
+  assert.equal(isSeeded(db), false);
+  seed(db, { weeks: 8, now: new Date('2026-12-15T00:00:00Z') });
   db.exec('DELETE FROM helix_weekly');
   assert.equal(isSeeded(db), false);
 });

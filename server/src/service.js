@@ -233,7 +233,45 @@ function helixAggregate(rows) {
 export const HELIX_KEYS = [
   'inflowIncidents', 'inflowUser', 'inflowAlert', 'resolvedIncidents', 'resolvedUser', 'resolvedAlert', 'lowSeverity', 'mediumSeverity',
   'highSeverity', 'criticalSeverity', 'resolutionRate', 'changeCausedFailures', 'mttrSev1', 'mttrSev2', 'mttrSev3', 'mttrSev4', 'mttrHours',
+  'techMttrHours', 'majorIncidents', 'backlog',
 ];
+
+export const HELIX_SEVERITIES = ['Critical', 'High', 'Medium', 'Low'];
+
+const meanOf = (values) => {
+  const v = values.filter((x) => x !== null && x !== undefined);
+  return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
+};
+
+/** Incident-level Helix stats (helix_incidents rows): major incident count and mean supplier (tech) hours to restore. */
+function incidentStats(rows) {
+  if (!rows.length) return { majorIncidents: null, techMttrHours: null };
+  return { majorIncidents: rows.reduce((a, r) => a + r.major, 0), techMttrHours: meanOf(rows.map((r) => r.tech_hours)) };
+}
+
+/** Groups incidents by keyOf and reports inflow, resolved, open, major and business/tech MTTR per group (largest inflow first). */
+function incidentBreakdown(rows, keyOf) {
+  const groups = new Map();
+  for (const r of rows) {
+    const k = keyOf(r);
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(r);
+  }
+  return [...groups]
+    .map(([name, list]) => {
+      const resolved = list.filter((r) => r.resolved_at !== null);
+      return {
+        name,
+        inflow: list.length,
+        resolved: resolved.length,
+        open: list.length - resolved.length,
+        major: list.reduce((a, r) => a + r.major, 0),
+        mttrHours: meanOf(resolved.map((r) => r.business_hours)),
+        techMttrHours: meanOf(resolved.map((r) => r.tech_hours)),
+      };
+    })
+    .sort((a, b) => b.inflow - a.inflow || String(a.name).localeCompare(String(b.name)));
+}
 
 export const SECURITY_TOOLS = [
   { key: 'snyk', name: 'Snyk', description: 'Open-source dependency and container vulnerabilities (SCA)' },
@@ -370,6 +408,11 @@ export function createService(db) {
   const jiraQ = rangeQuery('jira_weekly');
   const sonarQ = rangeQuery('sonar_weekly');
   const helixQ = rangeQuery('helix_weekly');
+  const INCIDENT_SQL = 'SELECT * FROM helix_incidents WHERE submitted_at >= ? AND submitted_at < ?';
+  const incidentQ = { all: db.prepare(INCIDENT_SQL), team: db.prepare(`${INCIDENT_SQL} AND ${TEAMS_IN}`) };
+  // Incidents raised before `to` that were still open at `from` (or later): enough to evaluate the backlog at any point in [from, to].
+  const OPEN_SQL = 'SELECT team_id, repo_id, submitted_at, resolved_at FROM helix_incidents WHERE submitted_at < ? AND (resolved_at IS NULL OR resolved_at >= ?)';
+  const openQ = { all: db.prepare(OPEN_SQL), team: db.prepare(`${OPEN_SQL} AND ${TEAMS_IN}`) };
   const SECURITY_SQL = 'SELECT repo_id, team_id, tool, severity, opened_on, fixed_on FROM security_findings WHERE opened_on <= ? AND (fixed_on IS NULL OR fixed_on >= ?)';
   const securityAll = db.prepare(SECURITY_SQL);
   const securityTeam = db.prepare(`${SECURITY_SQL} AND ${TEAMS_IN}`);
@@ -811,27 +854,114 @@ export function createService(db) {
   /**
    * BMC Helix incident metrics are flow totals over the window (compared with the previous window),
    * with weekly series, a per-team calendar-month breakdown, and per-service (repository) totals.
+   * Incident-level data (helix_incidents) adds tech MTTR, major incidents, the open backlog at each week end,
+   * breakdowns by reported source, severity, assigned group, supplier, business unit and category, a current vs last
+   * calendar-month inflow comparison and the most recent incidents (the Incident History report).
    */
   function helix(weeks, teamId = null) {
     const { cur, prev } = windows(weeks);
     const curRows = rangeRows(helixQ, cur, teamId);
-    const series = groupByWeek(curRows).map(([week, rows]) => ({ week, ...helixAggregate(rows) }));
+    const ids = teamsJson(teamId);
+    const ts = (day) => `${day}T00:00:00Z`;
+    const run = (q, ...args) => (ids ? q.team.all(...args, ids) : q.all.all(...args));
+    const start = cur[0];
+    const endDay = cur.length ? addDays(cur.at(-1), 7) : null;
+    const curInc = cur.length ? run(incidentQ, ts(start), ts(endDay)) : [];
+    const prevInc = prev.length ? run(incidentQ, ts(prev[0]), ts(start)) : [];
+    const openRows = cur.length ? run(openQ, ts(endDay), ts(start)) : [];
+    const hasIncidents = curInc.length > 0 || openRows.length > 0;
+    const openAt = (iso, rows = openRows) => rows.filter((r) => r.submitted_at < iso && (r.resolved_at === null || r.resolved_at >= iso));
+    const backlogAt = (iso, rows) => (hasIncidents ? openAt(iso, rows).length : null);
+    const incByWeek = new Map();
+    for (const r of curInc) {
+      if (!incByWeek.has(r.week_start)) incByWeek.set(r.week_start, []);
+      incByWeek.get(r.week_start).push(r);
+    }
+
+    const series = groupByWeek(curRows).map(([week, rows]) => ({
+      week,
+      ...helixAggregate(rows),
+      ...incidentStats(incByWeek.get(week) ?? []),
+      backlog: backlogAt(ts(addDays(week, 7))),
+    }));
     const months = [...new Set(cur.map((w) => w.slice(0, 7)))];
     const byRepo = new Map();
     for (const r of curRows) {
       if (!byRepo.has(r.repo_id)) byRepo.set(r.repo_id, []);
       byRepo.get(r.repo_id).push(r);
     }
+    const endOpen = cur.length ? openAt(ts(endDay)) : [];
+    const repoById = new Map(repositories.map((r) => [r.id, r]));
+
+    // Calendar-month inflow: the month containing the window end (to the window end) vs the whole previous month.
+    let inflowMonths = null;
+    if (hasIncidents) {
+      const cm = addDays(cur.at(-1), 6).slice(0, 7);
+      const shift = (ym, by) => {
+        const d = new Date(Date.UTC(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)) - 1 + by, 1));
+        return d.toISOString().slice(0, 7);
+      };
+      const lm = shift(cm, -1);
+      const cmEnd = [ts(endDay), ts(`${shift(cm, 1)}-01`)].sort()[0];
+      const current = run(incidentQ, ts(`${cm}-01`), cmEnd).length;
+      const last = run(incidentQ, ts(`${lm}-01`), ts(`${cm}-01`)).length;
+      inflowMonths = { current: { month: cm, inflow: current }, last: { month: lm, inflow: last }, changePct: last ? ((current - last) / last) * 100 : null };
+    }
 
     return {
       period: period(cur),
-      metrics: metricSet(HELIX_KEYS, helixAggregate(curRows), helixAggregate(rangeRows(helixQ, prev, teamId)), series),
-      flow: series.map((s) => ({ week: s.week, inflowUser: s.inflowUser, inflowAlert: s.inflowAlert, resolved: s.resolvedIncidents })),
+      metrics: metricSet(
+        HELIX_KEYS,
+        curRows.length ? { ...helixAggregate(curRows), ...incidentStats(curInc), backlog: backlogAt(ts(endDay)) } : null,
+        prev.length ? { ...helixAggregate(rangeRows(helixQ, prev, teamId)), ...incidentStats(prevInc), backlog: backlogAt(ts(start)) } : null,
+        series,
+      ),
+      flow: series.map((s) => ({ week: s.week, inflowUser: s.inflowUser, inflowAlert: s.inflowAlert, resolved: s.resolvedIncidents, backlog: s.backlog })),
       severity: series.map((s) => ({ week: s.week, critical: s.criticalSeverity, high: s.highSeverity, medium: s.mediumSeverity, low: s.lowSeverity })),
       months,
+      inflowMonths,
+      bySource: incidentBreakdown(curInc, (r) => r.reported_source).map((g) => ({
+        ...g,
+        kind: curInc.find((r) => r.reported_source === g.name).user_alert,
+      })),
+      bySeverity: incidentBreakdown(curInc, (r) => r.severity)
+        .map((g) => ({ ...g, severity: g.name, name: HELIX_SEVERITIES[g.name - 1] }))
+        .sort((a, b) => a.severity - b.severity),
+      byGroup: incidentBreakdown(curInc, (r) => r.assigned_group),
+      bySupplier: incidentBreakdown(curInc, (r) => r.supplier),
+      byBusinessUnit: incidentBreakdown(curInc, (r) => r.business_unit),
+      byCategory: incidentBreakdown(curInc, (r) => r.category),
+      incidents: curInc
+        .slice()
+        .sort((a, b) => b.submitted_at.localeCompare(a.submitted_at) || b.id - a.id)
+        .slice(0, 200)
+        .map((r) => ({
+          number: r.incident_number,
+          product: repoById.get(r.repo_id)?.name ?? null,
+          teamName: repoById.get(r.repo_id)?.teamName ?? null,
+          assignedGroup: r.assigned_group,
+          supplier: r.supplier,
+          severity: r.severity,
+          status: r.status,
+          userAlert: r.user_alert,
+          source: r.reported_source,
+          category: r.category,
+          businessUnit: r.business_unit,
+          major: r.major === 1,
+          changeCaused: r.change_caused === 1,
+          submittedAt: r.submitted_at,
+          resolvedAt: r.resolved_at,
+          businessHours: r.business_hours,
+          techHours: r.tech_hours,
+        })),
       repos: repositories
         .filter((r) => byRepo.has(r.id))
-        .map((r) => ({ ...r, ...helixAggregate(byRepo.get(r.id)) }))
+        .map((r) => ({
+          ...r,
+          ...helixAggregate(byRepo.get(r.id)),
+          ...incidentStats(curInc.filter((i) => i.repo_id === r.id)),
+          backlog: hasIncidents ? endOpen.filter((i) => i.repo_id === r.id).length : null,
+        }))
         .sort((x, y) => y.inflowIncidents - x.inflowIncidents),
       teams: teamsIn(teamId).map((t) => {
         const rows = curRows.filter((r) => r.team_id === t.id);
@@ -840,6 +970,8 @@ export function createService(db) {
           name: t.name,
           group: t.group,
           ...helixAggregate(rows),
+          ...(rows.length ? incidentStats(curInc.filter((i) => i.team_id === t.id)) : {}),
+          ...(rows.length && hasIncidents ? { backlog: endOpen.filter((i) => i.team_id === t.id).length } : {}),
           monthly: Object.fromEntries(months.map((m) => [m, helixAggregate(rows.filter((r) => r.week_start.startsWith(m)))])),
         };
       }),

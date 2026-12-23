@@ -94,6 +94,33 @@ CREATE TABLE helix_weekly (
 );
 CREATE INDEX idx_helix_weekly_week ON helix_weekly(week_start, team_id);
 
+-- Individual BMC Helix incidents (the rows behind helix_weekly), mirroring the Incident History report.
+-- severity 1 = critical ... 4 = low; resolved_at is NULL while open; business_hours is submit-to-resolve time,
+-- tech_hours is the time the assigned support supplier took to restore service.
+CREATE TABLE helix_incidents (
+  id INTEGER PRIMARY KEY,
+  incident_number TEXT NOT NULL UNIQUE,
+  repo_id INTEGER NOT NULL REFERENCES repositories(id) ON DELETE CASCADE,
+  team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  week_start TEXT NOT NULL,
+  severity INTEGER NOT NULL CHECK (severity BETWEEN 1 AND 4),
+  user_alert TEXT NOT NULL CHECK (user_alert IN ('User', 'Alert')),
+  reported_source TEXT NOT NULL,
+  assigned_group TEXT NOT NULL,
+  supplier TEXT NOT NULL,
+  category TEXT NOT NULL,
+  business_unit TEXT NOT NULL,
+  major INTEGER NOT NULL CHECK (major IN (0, 1)),
+  change_caused INTEGER NOT NULL CHECK (change_caused IN (0, 1)),
+  status TEXT NOT NULL,
+  submitted_at TEXT NOT NULL,
+  resolved_at TEXT,
+  business_hours REAL,
+  tech_hours REAL
+);
+CREATE INDEX idx_helix_incidents_submitted ON helix_incidents(submitted_at, team_id);
+CREATE INDEX idx_helix_incidents_resolved ON helix_incidents(resolved_at, team_id);
+
 -- Critical and high vulnerability findings from security tools per repository; fixed_on is NULL while the finding is open.
 CREATE TABLE security_findings (
   id INTEGER PRIMARY KEY,
@@ -217,6 +244,7 @@ export const TABLES = [
   'ai_usage',
   'git_weekly',
   'sonar_weekly',
+  'helix_incidents',
   'helix_weekly',
   'security_findings',
   'repositories',
@@ -289,5 +317,5 @@ export function isSeeded(db) {
   const sample = db.prepare("SELECT 1 FROM data_source WHERE kind = 'sample'").get();
   const hasRepos = db.prepare('SELECT 1 FROM repositories LIMIT 1').get();
   const has = (table) => db.prepare(`SELECT 1 FROM ${table} LIMIT 1`).get();
-  return !(sample && hasRepos && !['sonar_weekly', 'helix_weekly', 'security_findings'].every(has));
+  return !(sample && hasRepos && !['sonar_weekly', 'helix_weekly', 'helix_incidents', 'security_findings'].every(has));
 }

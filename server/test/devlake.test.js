@@ -145,6 +145,11 @@ test('API serves synced DevLake data', async () => {
   }
   assert.equal((await get('/sonar?weeks=4')).body.repos.length, 0);
     assert.equal((await get('/helix?weeks=4')).body.repos.length, 0);
+    const helixEmpty = (await get('/helix?weeks=4')).body;
+    assert.equal(helixEmpty.incidents.length, 0);
+    assert.equal(helixEmpty.bySource.length, 0);
+    assert.equal(helixEmpty.inflowMonths, null);
+    assert.equal(helixEmpty.metrics.backlog.value, null);
     assert.equal((await get('/security?weeks=4')).body.repos.length, 0);
   assert.equal((await get('/dxi')).status, 404);
 });

@@ -120,7 +120,7 @@ Key modules:
 | `/dashboard/jira`  | Jira metrics        | Issues resolved; cycle/lead time; velocity; say/do; sprint volatility; carry-over; WIP; blocked; bug ratio; created-vs-resolved flow; work mix; sprint predictability; per-project team table |
 | `/teams`           | Teams               | Team cards |
 | `/dashboard/sonar` | Sonar metrics       | Quality gate pass rate; coverage; duplications; bugs; vulnerabilities; code smells; hotspots; technical debt; reliability/security/maintainability ratings; issue and coverage trends; team heatmap; per-project table |
-| `/dashboard/helix` | Helix metrics       | BMC Helix incidents: inflow (user/alert), resolved, severity mix, resolution rate, change caused failures, MTTR per severity; incident flow and severity charts; monthly-by-team table (as in the Engineering Office holistic trend report); team heatmap; per-service table |
+| `/dashboard/helix` | Helix metrics       | BMC Helix incidents: inflow (user/alert), resolved, severity mix, resolution rate, change caused failures, MTTR per severity; open backlog, major incidents, business vs tech MTTR; current vs last month inflow; inflow vs resolved vs backlog and severity charts; inflow/resolved by reported source and assigned group; resolved by severity and by source (business/tech MTTR); supplier, business unit and category tables (as in the M&S Incident History report); monthly-by-team table (as in the Engineering Office holistic trend report); team heatmap; per-service table; filterable incident summary |
 | `/dashboard/security` | Security tools   | Snyk, Semgrep and GHAS critical/high findings: open counts, SLA compliance, breaches, backlog, mean time to fix; per-tool cards; open-findings trend by tool; Vulnerability SLA table by team (all tools or one tool, as in the Engineering Office holistic trend report); per-repository table |
 | `/teams/:id`       | Team detail         | Core 4, DXI, Git, Jira, Sonar, Helix and Security tools highlights, strengths and opportunities |
 | `/reports`         | Reports             | Download PDF or CSV reports for the current team and time range (§4.4) |
@@ -211,7 +211,7 @@ A **period** is `{ weeks, start, end }` (ISO week-start dates, Mondays).
 | `/snapshots/:id/comments` | `driver`, `team` | 200 | 404 (snapshot), 400 (team) | `[{ id, driverKey, sentiment, body, teamId, teamName }]` |
 | `/teams` | `weeks` | 200 | – | `[{ ...team, metrics }]` (Core 4 metrics + `dxi`; team_viewer: own team only) |
 | `/sonar` | `weeks`, `team` | 200 | 400 | `period`, `asOf`, `metrics` (see §7.6), `issues[]` (bugs, vulnerabilities, code smells, hotspots per week), `coverage[]` (coverage, duplications per week), `repos[]` (latest state per project incl. `qualityGate`), `teams[]` |
-| `/helix` | `weeks`, `team` | 200 | 400 | `period`, `metrics` (see §7.7), `flow[]` (user/alert inflow and resolved per week), `severity[]` (critical/high/medium/low per week), `months[]` (`YYYY-MM` touched by the window), `repos[]` (totals per service), `teams[]` (totals plus `monthly[month]`) |
+| `/helix` | `weeks`, `team` | 200 | 400 | `period`, `metrics` (see §7.7), `flow[]` (user/alert inflow, resolved and open backlog per week), `severity[]` (critical/high/medium/low per week), `months[]` (`YYYY-MM` touched by the window), `inflowMonths` (`current`/`last` calendar-month inflow and `changePct`, null without incidents), `bySource[]` (+ `kind` User/Alert), `bySeverity[]` (+ `severity`), `byGroup[]`, `bySupplier[]`, `byBusinessUnit[]`, `byCategory[]` (each `name`, `inflow`, `resolved`, `open`, `major`, `mttrHours`, `techMttrHours`), `incidents[]` (most recent 200 in the window), `repos[]` (totals per service), `teams[]` (totals plus `monthly[month]`) |
 | `/teams/:id` | `weeks` | 200 | 403 (team_viewer, other team), 404 | `team`, `overview`, `dxi`, `git` (metrics), `jira` (metrics), `sonar` (metrics), `helix` (metrics), `security` (metrics) |
 | `/security` | `weeks`, `team` | 200 | 400 | `period`, `asOf` (last day of the window), `tools[]` (`key`, `name`, `description`, `current`/`previous` stats), `metrics` (see §7.8), `trend[]` (open findings per tool and open critical per week end), `repos[]` (stats + `tools[key]`), `teams[]` (stats + `tools[key]`) |
 
@@ -234,6 +234,7 @@ SQLite schema defined in `server/src/db.js` (`SCHEMA`). All child tables cascade
 | `jira_weekly` | `(team_id, week_start)` | `issues_created`, `issues_resolved`, `stories_resolved`, `tasks_resolved`, `bugs_resolved`, `bugs_created`, `story_points_completed`, `cycle_time_days`, `lead_time_days`, `wip`, `blocked` |
 | `sonar_weekly` | `(repo_id, week_start)` | `team_id`, `ncloc`, `bugs`, `vulnerabilities`, `code_smells`, `security_hotspots`, `security_hotspots_reviewed`, `coverage`, `duplicated_lines_density`, `sqale_index` (minutes), `reliability_rating`, `security_rating`, `maintainability_rating` (1=A … 5=E), `quality_gate_passed` (0/1) |
 | `helix_weekly` | `(repo_id, week_start)` | `team_id`, `inflow_user`, `inflow_alert`, `inflow_sev1..4` (1 = critical … 4 = low), `resolved_user`, `resolved_alert`, `resolved_sev1..4` (incidents raised that week and since resolved), `restore_hours_sev1..4` (Σ hours to restore resolved incidents), `change_caused` |
+| `helix_incidents` | `id`, unique `incident_number` | `repo_id`, `team_id`, `week_start`, `severity` (1–4), `user_alert` (User/Alert), `reported_source`, `assigned_group`, `supplier`, `category` (App/Hardware/Others), `business_unit`, `major`, `change_caused`, `status`, `submitted_at`, `resolved_at` (NULL while open), `business_hours`, `tech_hours` — one row per incident counted in `helix_weekly` |
 | `security_findings` | `id` | `repo_id`, `team_id`, `tool` (`snyk` \| `semgrep` \| `ghas`), `severity` (`critical` \| `high`), `opened_on`, `fixed_on` (NULL while open) |
 | `jira_sprints` | `id` | `team_id`, `name`, `start_date`, `end_date`, `committed_points`, `added_points`, `completed_points`, `carried_over_points` |
 | `drivers` | `key` | `name`, `category` (Flow state / Feedback loops / Cognitive load / Outcome), `description`, `p50`, `p75`, `p90`, `sort_order` |
@@ -341,7 +342,7 @@ Sonar values are point-in-time snapshots. A metric's value is the aggregate over
 | `debtRatio` | Σ sqale_index / (Σ ncloc × 30) × 100 | ↓ |
 | `reliabilityRating` / `securityRating` / `maintainabilityRating` | ncloc-weighted mean, 1 = A … 5 = E (shown as a letter) | ↓ |
 
-### 7.7 Helix (from `helix_weekly`)
+### 7.7 Helix (from `helix_weekly` and `helix_incidents`)
 
 BMC Helix incidents are attributed to the existing repositories (services) and their teams. Values are totals over the window by the week the incident was raised; `previous` is the previous window; `series` is per week. `monthly` groups the window's weeks by the calendar month of `week_start`.
 
@@ -353,7 +354,12 @@ BMC Helix incidents are attributed to the existing repositories (services) and t
 | `resolutionRate` | resolvedIncidents / inflowIncidents × 100 (null when no inflow) | ↑ |
 | `changeCausedFailures` | Σ change_caused | ↓ |
 | `mttrSev1` … `mttrSev4` | Σ restore_hours_sevN / Σ resolved_sevN (null when none resolved) | ↓ |
-| `mttrHours` | Σ restore hours / Σ resolved | ↓ |
+| `mttrHours` (business MTTR) | Σ restore hours / Σ resolved | ↓ |
+| `techMttrHours` | Mean `tech_hours` of resolved incidents raised in the window | ↓ |
+| `majorIncidents` | Incidents raised in the window with `major` = 1 | ↓ |
+| `backlog` | Incidents submitted before the window end and unresolved at it (any submit date); `previous` at the window start, series at each week end | ↓ |
+
+Incident-level breakdowns (`bySource`, `bySeverity`, `byGroup`, `bySupplier`, `byBusinessUnit`, `byCategory`) cover incidents raised in the window; their `inflow`/`resolved` sums equal `inflowIncidents`/`resolvedIncidents`. `inflowMonths` counts incidents raised in the calendar month containing the window end (up to the end) and in the previous month.
 
 ### 7.8 Security tools (from `security_findings`)
 
@@ -380,7 +386,7 @@ Snyk (SCA), Semgrep (SAST) and GitHub Advanced Security findings, attributed to 
 - 4 quarterly survey snapshots; 17 drivers (14 core + 3 outcome) with industry benchmarks; positive/negative comments per driver.
 - AI tools: GitHub Copilot, Cursor, ChatGPT Enterprise, Claude Code.
 - Git and Jira data are derived from the same weekly PR and lead-time figures so all dashboards are consistent. Sprints are 2 weeks.
-- Sonar and Helix rows are seeded for every repository. Helix incidents are simulated per repo-week (rate by team skill and trend; failed deployments become change-caused incidents; severity mix and alert share vary by repo), and recent incidents are more likely to still be open.
+- Sonar and Helix rows are seeded for every repository. Helix incidents are simulated per repo-week (rate by team skill and trend; failed deployments become change-caused incidents; severity mix and alert share vary by repo), and recent incidents are more likely to still be open. Each counted incident is also written to `helix_incidents` (attributes from a separate random stream, so weekly aggregates are unchanged): reported source weighted as in the Incident History report (Pagerduty/Netcool/Ignio for alerts; Email, Web, Phone, Self Service, … for users), team or shared support group, supplier (mostly Tata Consultancy Services), business unit, category, ~35% of Sev1 and ~3% of Sev2 major; `resolved_at` = submit + restore hours capped at the end of the last week.
 - Security findings are simulated per repository and tool from 26 weeks before the first week (Snyk on every repository with the highest volume, Semgrep on every repository, GHAS on ~70%); volume falls and fix speed rises with team skill and trend, and some findings are never fixed (older backlog). Fixes after the last complete week are left open.
 - Re-seeding drops and recreates all tables.
 
@@ -428,7 +434,8 @@ Every team × week and repo × week gets a row so series have no gaps. Missing o
 | T7 | git | Numeric metrics; stage hours sum to cycle time; 12-week breakdown; 10 teams; ≥ 20 repos; team scoping; 400 on unknown team |
 | T8 | jira | Numeric metrics; 0 < say/do ≤ 120; 12 flow weeks; issue mix order; ≥ 5 sprints; team scoping incl. `jiraProject`; team detail has git + jira + sonar + helix |
 | T9 | helix | Numeric metrics with 12-point series; user + alert = inflow; severities sum to inflow; resolved ≤ inflow; resolution rate formula; repo, team and monthly totals reconcile; team scoping; 400 on unknown team |
-| T10 | helix coverage | Every repository has Helix rows for its team; resolved ≤ inflow per row; sample DB without Helix rows is re-seeded |
+| T10 | helix coverage | Every repository has Helix rows for its team; resolved ≤ inflow per row; incident rows reconcile with weekly totals, resolve after submission and by the last week end; sample DB without Helix rows or incidents is re-seeded |
+| T10a | helix incidents | Backlog, major incidents and tech MTTR with 12-point series; every breakdown sums to inflow/resolved; severity order; flow backlog = metric; team backlog sums; current/last month; 200 incidents newest first; team scoping |
 | T11 | security | Three tools; numeric metrics with 13-point series; SLA buckets sum to raised; breaches and backlog formulas; tool, team and repo totals reconcile; trend matches open counts; team scoping; 400 on unknown team; team detail has security |
 | T12 | security coverage | Every repository has findings for its team; no fix dates after the last complete week; sample DB without findings is re-seeded |
 
@@ -502,4 +509,5 @@ Then add a row to the change log below and bump **Last updated**. Keep `README.m
 | 2026-12-18 | Sonar metrics: new `sonar_weekly` table (triggers reseed), seeded per repository; `GET /api/sonar`; `sonar` in `/api/teams/:id`; page `/dashboard/sonar` under Data sources; Sonar section in Team detail and reports; `rating` format kind (A–E). DevLake sync leaves `sonar_weekly` empty (empty state). Sonar rows use the existing `repositories` and `teams`; `isSeeded()` also reseeds sample databases that have repositories but no Sonar rows. | 4.1, 4.4, 5.2, 6, 7.6 |
 | 2026-12-23 | Security tools (Snyk, Semgrep, GHAS vulnerability SLA, as in the Engineering Office holistic trend report): new `security_findings` table (triggers reseed), seeded per existing repository/team; `GET /api/security`; `security` in `/api/teams/:id`; page `/dashboard/security` under Data sources; Security tools section in Team detail and reports; `isSeeded()` reseeds sample DBs without findings. DevLake sync leaves it empty (empty state). Tests T11–T12. | 4.2, 4.4, 5.2, 6, 7.8, 8, 10 |
 | 2026-12-23 | Helix metrics (BMC Helix incidents, as in the Engineering Office holistic trend report): new `helix_weekly` table (triggers reseed), seeded per existing repository/team; `GET /api/helix`; `helix` in `/api/teams/:id`; page `/dashboard/helix` under Data sources; Helix section in Team detail and reports; `isSeeded()` reseeds sample DBs without Helix rows. DevLake sync leaves `helix_weekly` empty (empty state). Tests T9–T10. | 4.2, 4.4, 5.2, 6, 7.7, 8, 10 |
+| 2026-12-23 | Helix Incident History data (from the M&S Incident History Power BI report): new `helix_incidents` table (triggers reseed); `/api/helix` adds `techMttrHours`, `majorIncidents`, `backlog`, `flow[].backlog`, `inflowMonths`, breakdowns by source/severity/group/supplier/business unit/category and `incidents[]`; dashboard adds the corresponding cards, charts, tables and a filterable incident summary; `mttrHours` relabelled Business MTTR. Test T10a. | 4.2, 5.2, 6, 7.7, 8, 10 |
 | 2026-12-18 | CSV report downloads: every PDF download on `/reports` (full, section, metric) has a CSV alternative generated client-side by `reportCsv.ts`; `reportFileName()` takes an extension; no API changes. | 2, 4.2, 4.4 |

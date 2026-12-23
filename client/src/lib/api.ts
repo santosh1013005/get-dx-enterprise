@@ -258,14 +258,56 @@ export interface HelixStats {
   mttrSev3: number | null;
   mttrSev4: number | null;
   mttrHours: number | null;
+  techMttrHours?: number | null;
+  majorIncidents?: number | null;
+  backlog?: number | null;
+}
+
+/** Incident History breakdown row: incidents raised in the period grouped by one attribute. */
+export interface HelixBreakdown {
+  name: string;
+  inflow: number;
+  resolved: number;
+  open: number;
+  major: number;
+  mttrHours: number | null;
+  techMttrHours: number | null;
+}
+
+export interface HelixIncident {
+  number: string;
+  product: string | null;
+  teamName: string | null;
+  assignedGroup: string;
+  supplier: string;
+  severity: number;
+  status: string;
+  userAlert: 'User' | 'Alert';
+  source: string;
+  category: string;
+  businessUnit: string;
+  major: boolean;
+  changeCaused: boolean;
+  submittedAt: string;
+  resolvedAt: string | null;
+  businessHours: number | null;
+  techHours: number | null;
 }
 
 export interface HelixReport {
   period: Period;
   metrics: Record<string, MetricValue>;
-  flow: { week: string; inflowUser: number; inflowAlert: number; resolved: number }[];
+  flow: { week: string; inflowUser: number; inflowAlert: number; resolved: number; backlog: number | null }[];
   severity: { week: string; critical: number; high: number; medium: number; low: number }[];
   months: string[];
+  inflowMonths: { current: { month: string; inflow: number }; last: { month: string; inflow: number }; changePct: number | null } | null;
+  bySource: (HelixBreakdown & { kind: 'User' | 'Alert' })[];
+  bySeverity: (HelixBreakdown & { severity: number })[];
+  byGroup: HelixBreakdown[];
+  bySupplier: HelixBreakdown[];
+  byBusinessUnit: HelixBreakdown[];
+  byCategory: HelixBreakdown[];
+  incidents: HelixIncident[];
   repos: ({ id: number; name: string; language: string; teamId: number; teamName: string } & HelixStats)[];
   teams: ({ id: number; name: string; group: string; monthly: Record<string, HelixStats | null> } & Partial<HelixStats>)[];
 }
